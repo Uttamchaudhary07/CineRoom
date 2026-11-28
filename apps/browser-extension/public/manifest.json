@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "CineRoom Browser Companion",
+  "version": "0.2.0",
+  "description": "Detects and synchronizes external HTML5 video players and series episodes with CineRoom.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "webNavigation"
+  ],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CineRoom Companion"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "cineroom-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

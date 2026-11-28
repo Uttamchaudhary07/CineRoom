@@ -1,0 +1,24 @@
+{
+  "name": "cineroom",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Private synchronized group-watching application",
+  "scripts": {
+    "dev:web": "pnpm --filter @cineroom/web dev",
+    "dev:api": "pnpm --filter @cineroom/api dev",
+    "dev:extension": "pnpm --filter @cineroom/browser-extension dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.3",
+    "prettier": "^3.3.3",
+    "eslint": "^9.9.0"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  }
+}
