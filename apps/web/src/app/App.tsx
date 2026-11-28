@@ -105,7 +105,7 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [quality, setQuality] = useState<VideoQualityPreset>(DEFAULT_PLAYBACK_QUALITY);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [playbackState, setPlaybackState] = useState<PlaybackState | null>(null);
-  const [youTubeProgress, setYouTubeProgress] = useState<{ sourceId: string; time: number; duration: number } | null>(null);
+  const [youTubeDuration, setYouTubeDuration] = useState<{ sourceId: string; seconds: number } | null>(null);
   const [series, setSeries] = useState<SeriesDraft | null>(null);
   const [seriesImport, setSeriesImport] = useState<SeriesImportRequest | null>(null);
   const [seriesImportStatus, setSeriesImportStatus] = useState("");
@@ -262,8 +262,12 @@ export function App({ accessToken, signIn, signOut, client }: {
         const local = await provider.getState();
         if (wsRef.current !== ws || roomPlaybackRef.current !== state ||
           providerRef.current !== provider) return;
-        if (state.sourceType === "youtube" && local.durationSeconds) {
-          setYouTubeProgress({ sourceId: state.sourceId, time: local.positionSeconds, duration: local.durationSeconds });
+        const { durationSeconds } = local;
+        if (state.sourceType === "youtube" && durationSeconds) {
+          const sourceId = state.sourceId;
+          setYouTubeDuration((current) => current?.sourceId === sourceId && current.seconds === durationSeconds
+            ? current
+            : { sourceId, seconds: durationSeconds });
         }
         if (state.sourceType === "external" && (local.status === "idle" || local.sourceId !== state.sourceId)) return;
         if (state.episodeId && state.status === "buffering") {
@@ -1020,8 +1024,8 @@ export function App({ accessToken, signIn, signOut, client }: {
             needsGesture: needsPlaybackGesture,
             rate: playbackRate,
             permissions,
-            youTubeProgress: playbackState?.sourceType === "youtube" && youTubeProgress?.sourceId === playbackState.sourceId
-              ? youTubeProgress : null,
+            youTubeDuration: playbackState?.sourceType === "youtube" && youTubeDuration?.sourceId === playbackState.sourceId
+              ? youTubeDuration?.seconds : undefined,
             playerRef: playerContainerRef,
             canFollowExternal: connected && playbackState?.sourceType === "external" && !followingExternal,
             onFollowExternal: () => {

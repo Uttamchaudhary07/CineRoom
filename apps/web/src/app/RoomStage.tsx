@@ -38,7 +38,7 @@ interface StagePlayback {
   needsGesture: boolean;
   rate: number;
   permissions: Partial<MemberPermissions>;
-  youTubeProgress: { time: number; duration: number } | null;
+  youTubeDuration?: number;
   playerRef: RefObject<HTMLDivElement>;
   canFollowExternal: boolean;
   onFollowExternal: () => void;
@@ -243,47 +243,6 @@ function Episodes({ series, currentId, ended, canChange }: {
 }
 
 
-function formatVideoTime(seconds: number) {
-  const total = Math.floor(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-}
-
-function YouTubeTimeline({ time, duration, disabled, onSeek }: {
-  time: number;
-  duration: number;
-  disabled: boolean;
-  onSeek: (position: number) => void;
-}) {
-  const dragging = useRef(false);
-  const [preview, setPreview] = useState<number | null>(null);
-  const position = Math.min(preview ?? time, duration);
-  return (
-    <div className="room-stage__youtube-timeline">
-      <span aria-hidden="true">{formatVideoTime(position)}</span>
-      <input className="room-stage__movie-progress" type="range" min={0} max={duration} step={0.1}
-        aria-label="Video position" aria-valuetext={`${formatVideoTime(position)} of ${formatVideoTime(duration)}`}
-        value={position} disabled={disabled}
-        onPointerDown={(event) => {
-          dragging.current = true;
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerUp={(event) => {
-          if (!dragging.current) return;
-          dragging.current = false;
-          onSeek(event.currentTarget.valueAsNumber);
-          setPreview(null);
-        }}
-        onPointerCancel={() => { dragging.current = false; setPreview(null); }}
-        onChange={(event) => {
-          const next = event.currentTarget.valueAsNumber;
-          if (dragging.current) setPreview(next);
-          else onSeek(next);
-        }} />
-      <span aria-hidden="true">{formatVideoTime(duration)}</span>
-    </div>
-  );
-}
-
 const CONTROL_IDLE_MS = 5000;
 
 function OverlayButton({ icon, action, highlighted, disabled, onClick }: {
@@ -365,7 +324,7 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
     : state?.status === "playing" || playback.permissions.canPlay === true));
   const seek = (offset: number) => {
     if (!state) return;
-    const duration = isDirect ? media.duration : playback.youTubeProgress?.duration;
+    const duration = isDirect ? media.duration : playback.youTubeDuration;
     const target = Math.max(0, computeExpectedPosition(state, playback.now()) + offset);
     playback.onCommand({ type: "SEEK", position: duration ? Math.min(target, duration) : target });
   };
@@ -498,10 +457,6 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
       </div>
       {!isDirect && showPlayer && (
         <div className="room-stage__movie-buttons room-stage__embedded-transport" role="group" aria-label="Movie controls">
-          {isYouTube && playback.youTubeProgress && (
-            <YouTubeTimeline key={state?.sourceId} {...playback.youTubeProgress} disabled={!maySeek}
-              onSeek={(position) => playback.onCommand({ type: "SEEK", position })} />
-          )}
           {transport}
           {speed}
           {isYouTube && <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>}
