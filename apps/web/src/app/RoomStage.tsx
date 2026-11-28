@@ -19,6 +19,8 @@ interface StageSource {
   url: string;
   quality: VideoQualityPreset;
   seriesImportStatus: string;
+  companionBusy: boolean;
+  companionError: string;
   onTypeChange: (type: MediaSourceType) => void;
   onUrlChange: (url: string) => void;
   onQualityChange: (quality: VideoQualityPreset) => void;
@@ -58,9 +60,15 @@ interface StageCall {
   enabled: boolean;
   micActive: boolean;
   cameraActive: boolean;
+  micPending: boolean;
+  cameraPending: boolean;
+  micError: string;
+  cameraError: string;
   cameraInfo?: string;
   cameraRef: RefObject<HTMLVideoElement>;
   screenSharing: boolean;
+  screenSharePending: boolean;
+  screenShareError: string;
   remoteTracks: RemoteCallTrack[];
   onToggleMic: () => void;
   onToggleCamera: () => void;
@@ -93,19 +101,24 @@ export interface RoomStageProps {
 const playbackRates = [0.5, 1, 1.25, 1.5, 2];
 const videoQualities: VideoQualityPreset[] = ["auto", "360p", "480p", "720p", "1080p"];
 
-function VideoSourceForm({ source, connected }: { source: StageSource; connected: boolean }) {
+function VideoSourceForm({ source, connected, inPlayer }: {
+  source: StageSource;
+  connected: boolean;
+  inPlayer?: boolean;
+}) {
   const isExternal = source.type === "external";
   const seriesLink = isExternal && !!source.url.trim();
   const inputLabel = isExternal ? "Series URL" : source.type === "youtube" ? "YouTube URL" : "Video URL";
   return (
     <section className="room-stage__source" aria-label="Add a video">
+      {inPlayer && <h2><Icon name="film" />Add a video</h2>}
       <form className="room-stage__source-form" onSubmit={(event) => {
         event.preventDefault();
         source.onLoad();
       }}>
         <label className="room-stage__field">
           <span className="room-stage__label"><Icon name="film" />Source</span>
-          <select value={source.type} onChange={(event) => source.onTypeChange(event.target.value as MediaSourceType)}>
+          <select value={source.type} disabled={source.companionBusy} onChange={(event) => source.onTypeChange(event.target.value as MediaSourceType)}>
             <option value="html5">Video link</option>
             <option value="youtube">YouTube</option>
             <option value="external">Browser Companion</option>
@@ -119,20 +132,44 @@ function VideoSourceForm({ source, connected }: { source: StageSource; connected
             placeholder={isExternal ? "Paste a series link" : source.type === "youtube" ? "Paste a YouTube link" : "Paste a link to a video"}
             onChange={(event) => source.onUrlChange(event.target.value)}
             required={!isExternal}
+            disabled={source.companionBusy}
           />
         </label>
-        <button className="room-stage__button room-stage__button--primary" type="submit" disabled={!connected || !!source.seriesImportStatus}>
+        <button className="room-stage__button room-stage__button--primary" type="submit"
+          disabled={!connected || source.companionBusy || !!source.seriesImportStatus}>
           <Icon name={source.seriesImportStatus ? "loader" : seriesLink ? "series" : isExternal ? "monitor" : "play"}
             className={source.seriesImportStatus ? "room-stage__loading-icon" : undefined} />
           {seriesLink ? "Start series" : isExternal ? "Load attached tab" : "Load video"}
         </button>
       </form>
-      {isExternal && source.seriesImportStatus && <p className="room-stage__source-help" role="status">{source.seriesImportStatus}</p>}
-      {isExternal && !seriesLink && <p className="room-stage__source-help">Leave the series URL blank to use a tab you already attached.</p>}
-      {isExternal && !seriesLink && source.onDiscover && (
-        <button type="button" className="room-stage__button" onClick={source.onDiscover} disabled={!connected}>
-          <Icon name="search" />Discover episodes
-        </button>
+      {isExternal && (
+        <div className="room-stage__companion">
+          {!seriesLink && source.onDiscover && (
+            <button type="button" className="room-stage__button" onClick={source.onDiscover} disabled={!connected || source.companionBusy}>
+              <Icon name="search" />Discover episodes
+            </button>
+          )}
+          {(source.seriesImportStatus || source.companionBusy) && (
+            <p className="room-stage__source-help" role="status">{source.seriesImportStatus || "Checking Browser Companion…"}</p>
+          )}
+          {source.companionError && <p className="room-stage__feedback" role="alert">{source.companionError}</p>}
+          {!seriesLink && (
+            <p className="room-stage__source-help">In your video or episode tab, open Browser Companion and choose
+              <strong> Attach This Tab to CineRoom</strong>.</p>
+          )}
+          <details className="room-stage__companion-setup">
+            <summary>Browser Companion setup and recovery</summary>
+            <ol>
+              <li>In desktop Chrome or Brave, follow the <a href="https://github.com/Uttamchaudhary07/CineRoom#run-cineroom-locally"
+                target="_blank" rel="noreferrer">build and install steps</a>. In Extensions, enable Developer mode and choose
+                <strong> Load unpacked</strong> with the built extension folder.</li>
+              <li>Refresh CineRoom. On your video tab, open the extension from the browser toolbar and attach the tab.
+                Open the video and choose <strong>Allow</strong> if Browser Companion requests player-site access.</li>
+              <li>If it stops responding, check that the extension is enabled, reload it on the Extensions page,
+                refresh CineRoom, and attach the tab again.</li>
+            </ol>
+          </details>
+        </div>
       )}
     </section>
   );
@@ -279,13 +316,14 @@ function useTimedControls(active = true) {
   };
 }
 
-function MovieFrame({ playback, source, presentation, connected, roomPending, isHost, fullscreen, onFullscreen }: {
+function MovieFrame({ playback, source, presentation, connected, roomPending, isHost, sourceInPlayer, fullscreen, onFullscreen }: {
   playback: StagePlayback;
   source: StageSource;
   presentation: StagePresentation | null;
   connected: boolean;
   roomPending: boolean;
   isHost: boolean;
+  sourceInPlayer: boolean;
   fullscreen: boolean;
   onFullscreen: () => void;
 }) {
@@ -338,11 +376,12 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
     state.sourceType !== "external" && (!playback.ready || (isDirect && playback.buffering && !playback.needsGesture));
   const placeholder = roomPending ? "Getting the room ready…"
     : playback.canFollowExternal || state?.sourceType === "external" ? "This room is watching on an attached browser tab."
-    : isHost ? "Add a video to start watching." : "Waiting for the host to add a video.";
+    : "Waiting for the host to add a video.";
 
   return (
     <>
-      <div className="room-stage__frame" data-youtube={!presentation && isYouTube && !playback.error} {...controls.activity}>
+      <div className="room-stage__frame" data-youtube={!presentation && isYouTube && !playback.error}
+        data-source-form={sourceInPlayer} {...controls.activity}>
         {!presentation && <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={loading} />}
         {presentation ? (
           <>
@@ -359,6 +398,10 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
               <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>
             </div>
           </>
+        ) : sourceInPlayer ? (
+          <div className="room-stage__empty room-stage__empty--source">
+            <VideoSourceForm source={source} connected={connected} inPlayer />
+          </div>
         ) : playback.error ? (
           <div className="room-stage__empty room-stage__movie-error">
             <div className="room-stage__movie-message">
@@ -475,7 +518,7 @@ function People({ roomName, call, connected, participantCount, presentation, inv
           <div className="room-stage__call-buttons" role="group" aria-label="Room actions">
             <IconButton className="room-stage__button room-stage__sidebar-button room-stage__share-toggle"
               icon={call.screenSharing ? "stopShare" : "share"} label={call.screenSharing ? "Stop sharing" : "Share screen"}
-              active={call.screenSharing} disabled={!connected || !call.enabled} onClick={call.onToggleScreenShare} />
+              active={call.screenSharing} disabled={!connected || !call.enabled || call.screenSharePending} onClick={call.onToggleScreenShare} />
             {invite && <IconButton className="room-stage__button room-stage__sidebar-button"
               icon="link" label="Copy invite link" disabled={invitations.busy}
               onClick={() => void invitations.copyInvitation()} />}
@@ -486,6 +529,8 @@ function People({ roomName, call, connected, participantCount, presentation, inv
               }} />}
           </div>
         </div>
+        {call.screenSharePending && <p className="room-stage__source-help" role="status">Choose a tab, window, or screen in your browser.</p>}
+        {call.screenShareError && <p className="room-stage__feedback" role="alert">{call.screenShareError}</p>}
       </div>
       <figure className="room-stage__camera">
         <div className="room-stage__camera-preview" {...activity}>
@@ -493,10 +538,10 @@ function People({ roomName, call, connected, participantCount, presentation, inv
           {!call.cameraActive && <span className="room-stage__camera-off"><Icon name="cameraOff" />Camera is off</span>}
           <div className="room-stage__overlay-actions room-stage__call-actions" data-visible={controlsVisible} role="group" aria-label="Call controls">
             <OverlayButton icon={call.micActive ? "mic" : "micOff"}
-              action={call.micActive ? "Mute microphone" : "Unmute microphone"}
+              action={call.micPending ? "Cancel microphone request" : call.micActive ? "Mute microphone" : "Unmute microphone"}
               highlighted={!call.micActive} disabled={!connected || !call.enabled} onClick={call.onToggleMic} />
             <OverlayButton icon={call.cameraActive ? "camera" : "cameraOff"}
-              action={call.cameraActive ? "Stop camera" : "Start camera"}
+              action={call.cameraPending ? "Cancel camera request" : call.cameraActive ? "Stop camera" : "Start camera"}
               highlighted={!call.cameraActive} onClick={call.onToggleCamera} />
           </div>
         </div>
@@ -505,6 +550,9 @@ function People({ roomName, call, connected, participantCount, presentation, inv
           <IconButton className="room-stage__button room-stage__sidebar-button room-stage__leave"
             icon="leave" label="Leave room" onClick={onLeave} />
         </figcaption>
+        {(call.micPending || call.cameraPending) && <p className="room-stage__source-help" role="status">Waiting for browser device permission…</p>}
+        {call.cameraError && <p className="room-stage__feedback" role="alert">{call.cameraError}</p>}
+        {call.micError && <p className="room-stage__feedback" role="alert">{call.micError}</p>}
       </figure>
       {visibleTracks.length > 0 && <div className="room-stage__remote">
         {visibleTracks.map((track) => <RemoteCallMedia key={`${track.sessionId}:${track.trackName}`} track={track} />)}
@@ -531,6 +579,7 @@ export function RoomStage({
   const isHost = role === "admin";
   const canChange = connected && isHost;
   const pending = connectionStatus === "connecting";
+  const sourceInPlayer = isHost && connected && !playback.state?.sourceId && !presentation;
   const theaterRef = useRef<HTMLElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -572,17 +621,19 @@ export function RoomStage({
         <div className="room-stage__modules">
           <section aria-label="Room video" className="room-stage__media">
             <MovieFrame playback={playback} source={source} presentation={presentation}
-              connected={connected} roomPending={pending} isHost={isHost}
+              connected={connected} roomPending={pending} isHost={isHost} sourceInPlayer={sourceInPlayer}
               fullscreen={fullscreen || expanded} onFullscreen={() => void toggleFullscreen()} />
           </section>
           <People roomName={roomName} call={call} connected={connected} participantCount={participantCount}
             presentation={presentation} invite={invite} onLeave={onLeave} onSignOut={onSignOut} />
         </div>
-        <div className="room-stage__watch">
-          {isHost && <VideoSourceForm source={source} connected={connected} />}
-          {series && <Episodes series={series} currentId={playback.state?.episodeId}
-            ended={playback.state?.status === "ended"} canChange={canChange} />}
-        </div>
+        {((isHost && !sourceInPlayer) || series) && (
+          <div className="room-stage__watch">
+            {isHost && !sourceInPlayer && <VideoSourceForm source={source} connected={connected} />}
+            {series && <Episodes series={series} currentId={playback.state?.episodeId}
+              ended={playback.state?.status === "ended"} canChange={canChange} />}
+          </div>
+        )}
       </main>
     </div>
   );

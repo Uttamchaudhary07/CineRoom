@@ -368,9 +368,10 @@
 .room-setup__device {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
   align-items: end;
   min-width: 0;
-  gap: 0.65rem;
+  gap: 0.5rem 0.65rem;
   border: 1px solid var(--setup-line);
   border-radius: 0.85rem;
   background: #17172bb3;
@@ -379,6 +380,18 @@
 
 .room-setup__field-label .app-icon {
   color: var(--setup-accent);
+}
+
+.room-setup__device-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--setup-muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.room-setup__device-status[role="alert"] {
+  color: #fda4af;
 }
 
 .room-setup__device select {

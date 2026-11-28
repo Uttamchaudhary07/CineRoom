@@ -16,6 +16,10 @@ interface RoomSetupProps {
   onSignOut?: () => void;
   cameraActive: boolean;
   micActive: boolean;
+  cameraPending: boolean;
+  micPending: boolean;
+  cameraError: string;
+  micError: string;
   cameraStream: MediaStream | null;
   micStream: MediaStream | null;
   cameraDeviceId: string;
@@ -26,13 +30,15 @@ interface RoomSetupProps {
   onToggleMicrophone: () => void;
 }
 
-function DeviceControl({ kind, label, devices, deviceId, onDeviceChange, active, toggleText, onToggle }: {
+function DeviceControl({ kind, label, devices, deviceId, onDeviceChange, active, pending, error, toggleText, onToggle }: {
   kind: "videoinput" | "audioinput";
   label: string;
   devices: MediaDeviceInfo[];
   deviceId: string;
   onDeviceChange: (id: string) => void;
   active: boolean;
+  pending: boolean;
+  error: string;
   toggleText: string;
   onToggle: () => void;
 }) {
@@ -52,7 +58,12 @@ function DeviceControl({ kind, label, devices, deviceId, onDeviceChange, active,
         </select>
       </label>
       <IconButton icon={kind === "videoinput" ? (active ? "camera" : "cameraOff") : (active ? "mic" : "micOff")}
-        label={toggleText} className="room-setup__device-toggle" active={active} onClick={onToggle} />
+        label={pending ? `Cancel ${label.toLowerCase()} request` : toggleText}
+        className="room-setup__device-toggle" active={active || pending} onClick={onToggle} />
+      <p className="room-setup__device-status" role="status">
+        {pending ? "Waiting for browser permission…" : active ? "On" : kind === "audioinput" ? "Muted" : "Off"}
+      </p>
+      {error && <p className="room-setup__device-status" role="alert">{error}</p>}
     </div>
   );
 }
@@ -67,6 +78,10 @@ export function RoomSetup({
   onSignOut,
   cameraActive,
   micActive,
+  cameraPending,
+  micPending,
+  cameraError,
+  micError,
   cameraStream,
   micStream,
   cameraDeviceId,
@@ -231,10 +246,10 @@ export function RoomSetup({
           </div>
           <div className="room-setup__device-grid">
             <DeviceControl kind="videoinput" label="Camera" devices={devices} deviceId={cameraDeviceId}
-              onDeviceChange={onCameraDeviceChange} active={cameraActive}
+              onDeviceChange={onCameraDeviceChange} active={cameraActive} pending={cameraPending} error={cameraError}
               toggleText={cameraActive ? "Turn off camera" : "Turn on camera"} onToggle={onToggleCamera} />
             <DeviceControl kind="audioinput" label="Microphone" devices={devices} deviceId={microphoneDeviceId}
-              onDeviceChange={onMicrophoneDeviceChange} active={micActive}
+              onDeviceChange={onMicrophoneDeviceChange} active={micActive} pending={micPending} error={micError}
               toggleText={micActive ? "Mute microphone" : "Unmute microphone"} onToggle={onToggleMicrophone} />
           </div>
         </section>

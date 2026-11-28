@@ -9,6 +9,7 @@ import { RoomNotifications, useRoomNotifications } from "./RoomNotifications.tsx
 import { roomApiUrl } from "./roomApi";
 import { describeRoomConnectionError, readActiveRoom, readRoomName, rememberRoomName, retainActiveRoom } from "./roomSession";
 import { useInputMedia } from "./useInputMedia";
+import { describeCaptureError } from "./captureErrors";
 import { RoomCall, type RemoteCallTrack } from "./roomCall";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -43,6 +44,26 @@ type VideoSource = "html5" | "youtube" | "external";
 type SeriesDraft = { url: string; episodes: Episode[] };
 type SeriesImportRequest = { url: string; socket: WebSocket };
 
+const RECONNECT_COMPANION_HELP = "Browser Companion isn’t responding. Install or reload it on the Chrome or Brave Extensions page, refresh CineRoom, then try again.";
+const ATTACH_COMPANION_HELP = "No tab is attached. Open the video or episode list, then choose Attach This Tab to CineRoom in Browser Companion.";
+
+async function pingCompanion() {
+  try {
+    return await sendBridgeRequest({ type: "PING_EXTENSION" }) as { controlledTabId?: number | null };
+  } catch {
+    throw new Error(RECONNECT_COMPANION_HELP);
+  }
+}
+
+function describeCompanionError(error: unknown) {
+  if (!(error instanceof Error) || !error.message) return RECONNECT_COMPANION_HELP;
+  if (/bridge request timed out|unsupported bridge request|extension context invalidated|receiving end does not exist/i.test(error.message)) {
+    return RECONNECT_COMPANION_HELP;
+  }
+  if (/attach your video tab|reattach the video tab/i.test(error.message)) return ATTACH_COMPANION_HELP;
+  return error.message;
+}
+
 function isVideoSource(type: MediaSourceType): type is VideoSource {
   return type === "html5" || type === "youtube" || type === "external";
 }
@@ -72,8 +93,8 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [remoteTracks, setRemoteTracks] = useState<RemoteCallTrack[]>([]);
   const mediaGenerationRef = useRef(0);
   const { notices, notify, dismiss } = useRoomNotifications();
-  const camera = useInputMedia("camera", (message) => notify(message, "error"));
-  const microphone = useInputMedia("microphone", (message) => notify(message, "error"));
+  const camera = useInputMedia("camera");
+  const microphone = useInputMedia("microphone");
 
   // Media & playback state
   const [sourceType, setSourceType] = useState<MediaSourceType>("html5");
@@ -85,6 +106,9 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [series, setSeries] = useState<SeriesDraft | null>(null);
   const [seriesImport, setSeriesImport] = useState<SeriesImportRequest | null>(null);
   const [seriesImportStatus, setSeriesImportStatus] = useState("");
+  const [companionBusy, setCompanionBusy] = useState(false);
+  const [companionError, setCompanionError] = useState("");
+  const companionSocketRef = useRef<WebSocket | null>(null);
   const seriesImportRef = useRef<SeriesImportRequest | null>(null);
   const [roomSeries, setRoomSeries] = useState<SeriesSession | null>(null);
   const [roomRole, setRoomRole] = useState<RoomRole | null>(null);
@@ -92,6 +116,8 @@ export function App({ accessToken, signIn, signOut, client }: {
   const visibleEpisodes = series?.episodes ?? roomSeries?.episodes ?? [];
 
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [screenSharePending, setScreenSharePending] = useState(false);
+  const [screenShareError, setScreenShareError] = useState("");
   const [presentation, setPresentation] = useState<PresentationState | null>(null);
 
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -279,7 +305,8 @@ export function App({ accessToken, signIn, signOut, client }: {
           markPlaybackBlocked(true);
           return;
         }
-        const message = error instanceof Error ? error.message : "Video playback is unavailable.";
+        const message = state.sourceType === "external" ? describeCompanionError(error)
+          : error instanceof Error ? error.message : "Video playback is unavailable.";
         if (message !== syncErrorRef.current) notify(message, "error");
         syncErrorRef.current = message;
       } finally {
@@ -452,6 +479,9 @@ export function App({ accessToken, signIn, signOut, client }: {
     wsRef.current = null;
     socket?.close();
     cancelSeriesImport();
+    companionSocketRef.current = null;
+    setCompanionBusy(false);
+    setCompanionError("");
     stopCallMedia();
     periodicSyncRef.current = null;
     roomPlaybackRef.current = null;
@@ -505,7 +535,8 @@ export function App({ accessToken, signIn, signOut, client }: {
     const fail = (error: unknown) => {
       if (providerRef.current !== provider) return;
       videoFailedRef.current = true;
-      setVideoError(error instanceof Error ? error.message : "Could not load this video.");
+      setVideoError(type === "external" ? describeCompanionError(error)
+        : error instanceof Error ? error.message : "Could not load this video.");
       setVideoBuffering(false);
       markPlaybackBlocked(false);
     };
@@ -573,9 +604,31 @@ export function App({ accessToken, signIn, signOut, client }: {
     }
   };
 
+  const runAttachedCompanionAction = async (action: () => Promise<unknown>) => {
+    const socket = wsRef.current;
+    if (socket?.readyState !== WebSocket.OPEN || companionSocketRef.current) return;
+    companionSocketRef.current = socket;
+    setCompanionBusy(true);
+    setCompanionError("");
+    try {
+      const companion = await pingCompanion();
+      if (wsRef.current !== socket) return;
+      if (typeof companion?.controlledTabId !== "number") throw new Error(ATTACH_COMPANION_HELP);
+      await action();
+    } catch (error) {
+      if (wsRef.current === socket) setCompanionError(describeCompanionError(error));
+    } finally {
+      if (companionSocketRef.current === socket) {
+        companionSocketRef.current = null;
+        setCompanionBusy(false);
+      }
+    }
+  };
+
   const loadSource = async () => {
     const socket = wsRef.current;
     if (socket?.readyState !== WebSocket.OPEN || roomRole !== "admin" || !isVideoSource(sourceType)) return;
+    setCompanionError("");
     try {
       if (sourceType === "external" && mediaUrl.trim()) {
         if (seriesImportRef.current) return;
@@ -615,7 +668,9 @@ export function App({ accessToken, signIn, signOut, client }: {
       sendPlaybackCommand({ type: "SET_SOURCE", sourceType: nextSource, sourceId: url.href, url: url.href });
       if (nextSource === "external") void discoverEpisodesViaExtension(true);
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not load this video.", "error");
+      if (sourceType === "external" && !mediaUrl.trim()) throw error;
+      if (sourceType === "external") setCompanionError(describeCompanionError(error));
+      else notify(error instanceof Error ? error.message : "Could not load this video.", "error");
     }
   };
 
@@ -646,6 +701,8 @@ export function App({ accessToken, signIn, signOut, client }: {
     screenProviderRef.current?.dispose();
     screenProviderRef.current = null;
     setIsScreenSharing(false);
+    setScreenSharePending(false);
+    setScreenShareError("");
   };
 
   const toggleScreenShare = async () => {
@@ -666,7 +723,10 @@ export function App({ accessToken, signIn, signOut, client }: {
     const generation = mediaGenerationRef.current;
     const provider = new ScreenShareProvider();
     screenProviderRef.current = provider;
+    setScreenShareError("");
+    setScreenSharePending(true);
     try {
+      if (!navigator.mediaDevices?.getDisplayMedia) throw new DOMException("", "NotSupportedError");
       const stream = await provider.start(() => {
         if (screenProviderRef.current !== provider) return;
         screenProviderRef.current = null;
@@ -696,9 +756,9 @@ export function App({ accessToken, signIn, signOut, client }: {
     } catch (err) {
       provider.dispose();
       if (screenProviderRef.current === provider) screenProviderRef.current = null;
-      if (!(err instanceof DOMException && err.name === "NotAllowedError")) {
-        notify(err instanceof Error ? err.message : "Could not share your screen.", "error");
-      }
+      if (generation === mediaGenerationRef.current) setScreenShareError(describeCaptureError("screen", err));
+    } finally {
+      if (generation === mediaGenerationRef.current) setScreenSharePending(false);
     }
   };
 
@@ -713,7 +773,7 @@ export function App({ accessToken, signIn, signOut, client }: {
       }
       return discovered.episodes.length > 0;
     } catch (err) {
-      if (!automatic) notify(err instanceof Error ? err.message : "Could not find episodes on the attached tab.", "error");
+      if (!automatic) throw err;
       return false;
     }
   };
@@ -779,11 +839,7 @@ export function App({ accessToken, signIn, signOut, client }: {
       if (!isCurrent()) return;
       try {
         if (!bridgeReady) {
-          try {
-            await sendBridgeRequest({ type: "PING_EXTENSION" });
-          } catch {
-            throw new Error("Browser Companion isn’t connected. Install or reload it in Chrome or Brave, then refresh CineRoom.");
-          }
+          await pingCompanion();
           if (!isCurrent()) return;
           bridgeReady = true;
         }
@@ -809,10 +865,7 @@ export function App({ accessToken, signIn, signOut, client }: {
       } catch (error) {
         if (!isCurrent()) return;
         cancelSeriesImport();
-        const message = error instanceof Error ? error.message : "Could not start this series.";
-        notify(message === "Unsupported bridge request" || message === "Extension bridge request timed out: IMPORT_SERIES"
-          ? "Browser Companion couldn’t start the series. Reload the extension, refresh CineRoom, and try again."
-          : message, "error");
+        setCompanionError(describeCompanionError(error));
       }
     };
     void importAndStart();
@@ -910,14 +963,21 @@ export function App({ accessToken, signIn, signOut, client }: {
             url: mediaUrl,
             quality,
             seriesImportStatus,
-            onTypeChange: (type) => { cancelSeriesImport(); setSourceType(type); setMediaUrl(""); },
-            onUrlChange: (url) => { if (seriesImportRef.current) cancelSeriesImport(); setMediaUrl(url); },
+            companionBusy,
+            companionError,
+            onTypeChange: (type) => { cancelSeriesImport(); setCompanionError(""); setSourceType(type); setMediaUrl(""); },
+            onUrlChange: (url) => {
+              if (seriesImportRef.current) cancelSeriesImport();
+              setCompanionError("");
+              setMediaUrl(url);
+            },
             onQualityChange: (next) => {
               setQuality(next);
               void providerRef.current?.setPreferredQuality?.(next);
             },
-            onLoad: () => void loadSource(),
-            onDiscover: () => void discoverEpisodesViaExtension(),
+            onLoad: () => void (sourceType === "external" && !mediaUrl.trim()
+              ? runAttachedCompanionAction(loadSource) : loadSource()),
+            onDiscover: () => void runAttachedCompanionAction(() => discoverEpisodesViaExtension()),
           }}
           playback={{
             state: playbackState,
@@ -958,9 +1018,15 @@ export function App({ accessToken, signIn, signOut, client }: {
             enabled: callEnabled,
             micActive: !!microphone.stream,
             cameraActive: !!camera.stream,
+            micPending: microphone.pending,
+            cameraPending: camera.pending,
+            micError: microphone.error,
+            cameraError: camera.error,
             cameraInfo,
             cameraRef: cameraVideoRef,
             screenSharing: isScreenSharing,
+            screenSharePending,
+            screenShareError,
             remoteTracks,
             onToggleMic: microphone.toggle,
             onToggleCamera: camera.toggle,
@@ -984,6 +1050,10 @@ export function App({ accessToken, signIn, signOut, client }: {
           onSignOut={leaveAccount}
           cameraActive={!!camera.stream}
           micActive={!!microphone.stream}
+          cameraPending={camera.pending}
+          micPending={microphone.pending}
+          cameraError={camera.error}
+          micError={microphone.error}
           cameraStream={camera.stream}
           micStream={microphone.stream}
           cameraDeviceId={camera.deviceId}

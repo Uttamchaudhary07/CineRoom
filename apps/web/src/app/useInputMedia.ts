@@ -1,11 +1,12 @@
 import { getCameraStreamConstraints } from "@cineroom/media-providers";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { describeCaptureError, type InputKind } from "./captureErrors";
 
-type InputKind = "camera" | "microphone";
-
-export function useInputMedia(kind: InputKind, onError: (message: string) => void) {
+export function useInputMedia(kind: InputKind) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [deviceId, setDeviceId] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
   const streamRef = useRef<MediaStream | null>(null);
   const generation = useRef(0);
   const requesting = useRef(false);
@@ -22,12 +23,17 @@ export function useInputMedia(kind: InputKind, onError: (message: string) => voi
   const stop = useCallback(() => {
     release();
     setStream(null);
+    setPending(false);
+    setError("");
   }, [release]);
 
   const request = async (nextDevice: string) => {
     const operation = ++generation.current;
     requesting.current = true;
+    setPending(true);
+    setError("");
     try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("", "NotSupportedError");
       const next = await navigator.mediaDevices.getUserMedia(getCameraStreamConstraints({
         enableVideo: kind === "camera",
         enableAudio: kind === "microphone",
@@ -48,12 +54,12 @@ export function useInputMedia(kind: InputKind, onError: (message: string) => voi
       setDeviceId(nextDevice);
     } catch (error) {
       if (operation !== generation.current) return;
-      const label = kind === "camera" ? "Camera" : "Microphone";
-      onError(error instanceof DOMException && error.name === "NotAllowedError"
-        ? `${label} permission was denied. You can change it in your browser settings.`
-        : `${label} is unavailable. Check the device and try again.`);
+      setError(describeCaptureError(kind, error));
     } finally {
-      if (operation === generation.current) requesting.current = false;
+      if (operation === generation.current) {
+        requesting.current = false;
+        setPending(false);
+      }
     }
   };
 
@@ -64,8 +70,11 @@ export function useInputMedia(kind: InputKind, onError: (message: string) => voi
 
   const changeDevice = (nextDevice: string) => {
     if (streamRef.current || requesting.current) void request(nextDevice);
-    else setDeviceId(nextDevice);
+    else {
+      setDeviceId(nextDevice);
+      setError("");
+    }
   };
 
-  return { stream, streamRef, deviceId, changeDevice, toggle, stop };
+  return { stream, streamRef, deviceId, pending, error, changeDevice, toggle, stop };
 }

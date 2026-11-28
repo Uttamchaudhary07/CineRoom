@@ -78,6 +78,13 @@
   background: #08080a;
 }
 
+.room-stage__frame[data-source-form="true"] {
+  display: grid;
+  min-height: clamp(15rem, 38vw, 32rem);
+  aspect-ratio: auto;
+  overflow: auto;
+}
+
 .room-stage__frame[data-youtube="true"] {
   min-height: 200px;
 }
@@ -144,6 +151,34 @@
   font-size: clamp(0.85rem, 1.7vw, 1rem);
 }
 
+.room-stage__empty--source {
+  position: relative;
+  padding: clamp(0.9rem, 3vw, 2.25rem);
+  pointer-events: auto;
+  text-align: start;
+}
+
+.room-stage__empty--source .room-stage__source {
+  width: min(100%, 39rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.room-stage__source > h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--room-text);
+  font-size: 1.1rem;
+  font-weight: 610;
+}
+
+.room-stage__source > h2 .app-icon {
+  color: var(--room-accent);
+}
+
 .room-stage__empty[data-buffering="true"] {
   background: #08080a85;
   color: var(--room-text);
@@ -208,8 +243,36 @@
   padding: 1rem;
 }
 
-.room-stage__source > button {
-  justify-self: start;
+.room-stage__companion {
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+}
+
+.room-stage__companion-setup {
+  width: 100%;
+  color: var(--room-muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.room-stage__companion-setup summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--room-accent);
+}
+
+.room-stage__companion-setup ol {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+  padding-inline-start: 1.3rem;
+  list-style-type: decimal;
+}
+
+.room-stage__companion-setup a {
+  color: var(--room-accent);
+  text-decoration: underline;
 }
 
 .room-stage__source-form {
@@ -234,10 +297,26 @@
   min-width: 0;
 }
 
-.room-stage__source-help {
-  align-self: center;
+.room-stage__source-help,
+.room-stage__empty--source .room-stage__source-help {
+  max-width: none;
+  margin: 0;
   color: var(--room-muted);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.room-stage__feedback,
+.room-stage__empty--source .room-stage__feedback {
+  max-width: none;
+  margin: 0;
+  color: #fda4af;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.room-stage__camera > :is(.room-stage__feedback, .room-stage__source-help) {
+  margin-top: 0.4rem;
 }
 
 .room-stage__button,
@@ -438,6 +517,13 @@
   gap: 0.25rem;
   padding: 0.2rem;
   transform: translateX(-50%);
+}
+
+@media (min-width: 59rem) {
+  .room-stage__call-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .room-stage__overlay-control {
