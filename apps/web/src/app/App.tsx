@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  RoomInvitations, acceptRoomInvitation, createRoom, dismissPendingInvitation, getPendingInvitation, rememberInvitation,
+  acceptRoomInvitation, createRoom, dismissPendingInvitation, getPendingInvitation, rememberInvitation,
   stageInvitationForSignIn, type RoomSummary,
 } from "./RoomInvitations.tsx";
 import { RoomSetup, type RoomEntry } from "./RoomSetup.tsx";
@@ -894,6 +894,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     <>
       {room ? (
         <RoomStage
+          key={room.id}
           roomName={room.name}
           connected={connected}
           connectionStatus={connectionStatus}
@@ -902,8 +903,8 @@ export function App({ accessToken, signIn, signOut, client }: {
           onLeave={disconnectRoom}
           onSignOut={leaveAccount}
           onReconnect={() => connectRoom(room)}
-          inviteControls={client && roomRole === "admin" && connected
-            ? <RoomInvitations client={client} roomId={room.id} onNotice={notify} /> : undefined}
+          invite={client && roomRole === "admin" && connected
+            ? { client, roomId: room.id, onNotice: notify } : undefined}
           source={{
             type: sourceType,
             url: mediaUrl,

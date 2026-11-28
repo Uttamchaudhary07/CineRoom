@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
-import { AppIcon, IconButton } from "./AppIcon";
+import { AppIcon } from "./AppIcon";
+import type { RoomNoticeKind } from "./RoomNotifications";
 
 const INVITE_STORAGE_KEY = "cineroom.invitation";
 const ROOM_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -135,20 +136,22 @@ export async function acceptRoomInvitation(client: SupabaseClient, token: string
   return { id, name };
 }
 
-export function RoomInvitations({ client, roomId, onNotice }: {
+export interface RoomInviteOptions {
   client: SupabaseClient;
   roomId: string;
-  onNotice: (message: string, kind?: "info" | "success" | "error") => void;
-}) {
+  onNotice: (message: string, kind?: RoomNoticeKind) => void;
+}
+
+export function useRoomInvitations(options: RoomInviteOptions | undefined, settingsOpen: boolean) {
+  const { client, roomId, onNotice } = options ?? {};
   const [hours, setHours] = useState(24);
   const [uses, setUses] = useState(1);
   const [currentLink, setCurrentLink] = useState<GeneratedInvitation | null>(null);
   const [busy, setBusy] = useState(false);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen || !client || !roomId || !onNotice) return;
     const controller = new AbortController();
     void (async () => {
       const { data, error } = await client.from("room_invitations")
@@ -172,13 +175,14 @@ export function RoomInvitations({ client, roomId, onNotice }: {
     try {
       await action();
     } catch (err) {
-      onNotice(err instanceof Error ? err.message : "Couldn’t update this invitation.", "error");
+      onNotice?.(err instanceof Error ? err.message : "Couldn’t update this invitation.", "error");
     } finally {
       setBusy(false);
     }
   };
 
-  const createInvitation = () => run(async () => {
+  const createInvitation = async () => {
+    if (!client || !roomId) throw new Error("Invitation links are unavailable.");
     const { data, error } = await client.rpc("create_cineroom_invitation", {
       target_room: roomId,
       expires_in_hours: hours,
@@ -190,80 +194,91 @@ export function RoomInvitations({ client, roomId, onNotice }: {
     const expiresAt = Date.now() + hours * 3600000;
     const url = new URL("/", window.location.origin);
     url.hash = new URLSearchParams({ invite: data.token }).toString();
-    setCurrentLink({ id: data.invitation_id, url: url.href, expiresAt });
+    const link = { id: data.invitation_id, url: url.href, expiresAt };
+    setCurrentLink(link);
     setInvitations((current) => [{
       id: data.invitation_id,
       uses: 0,
       max_uses: uses,
       expires_at: new Date(expiresAt).toISOString(),
     }, ...current]);
-    onNotice("Invitation link created.", "success");
-  });
+    return link;
+  };
+
+  const getActiveLink = async () => {
+    if (client && currentLink && currentLink.expiresAt > Date.now()) {
+      const { data, error } = await client.from("room_invitations").select("uses,max_uses")
+        .eq("id", currentLink.id).is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (data && data.uses < data.max_uses) return currentLink;
+    }
+    return createInvitation();
+  };
 
   const copyInvitation = () => run(async () => {
-    if (!currentLink) return;
-    if (currentLink.expiresAt <= Date.now()) {
-      setCurrentLink(null);
-      throw new Error("This invitation expired. Create a new link.");
-    }
+    const link = getActiveLink();
     try {
-      await navigator.clipboard.writeText(currentLink.url);
-      onNotice("Invitation link copied.", "success");
+      // Start the clipboard write in the click handler, before the invitation request finishes.
+      if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+        throw new Error("Deferred clipboard writes are unavailable.");
+      }
+      const contents = link.then(({ url }) => new Blob([url], { type: "text/plain" }));
+      void contents.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": contents })]);
     } catch {
-      onNotice("Select the invitation link to copy it manually.", "info");
+      const { url } = await link;
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        onNotice?.("Copy the invitation link manually in Room settings.", "info");
+        return;
+      }
     }
+    onNotice?.("Invitation link copied.", "success");
   });
 
   const revoke = (id: string) => run(async () => {
+    if (!client) return;
     const { error } = await client.rpc("revoke_cineroom_invitation", { target_invitation: id });
     if (error) throw new Error(error.message);
     setInvitations((current) => current.filter((invitation) => invitation.id !== id));
     setCurrentLink((current) => current?.id === id ? null : current);
-    onNotice("Invitation revoked.", "success");
+    onNotice?.("Invitation revoked.", "success");
   });
 
-  return (
-    <section aria-label="Invite guests" className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={busy} onClick={() => void (currentLink ? copyInvitation() : createInvitation())}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-violet-300 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50">
-          <AppIcon name={currentLink ? "copy" : "link"} />
-          {currentLink ? "Copy invite link" : "Create invite link"}
-        </button>
-        <IconButton icon="settings" label="Link settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}
-          className="grid size-9 cursor-pointer place-items-center rounded-md text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-violet-300" />
-      </div>
-
+  const settings = options && (
+    <section className="space-y-3" aria-labelledby="room-invitations-title">
+      <h3 id="room-invitations-title" className="text-sm font-semibold">Invitation links</h3>
       {currentLink && <input aria-label="Invitation link" readOnly className={`${inputStyle} w-full min-w-0`}
         value={currentLink.url} onFocus={(event) => event.currentTarget.select()} />}
-
-      {settingsOpen && (
-        <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="grid gap-1.5 text-xs text-zinc-400">
-              <span className="inline-flex items-center gap-1"><AppIcon name="timer" />Expires in (hours)</span>
-              <input type="number" min={1} max={168} className={`${inputStyle} w-24`} value={hours}
-                onChange={(event) => setHours(event.currentTarget.valueAsNumber || 0)} />
-            </label>
-            <label className="grid gap-1.5 text-xs text-zinc-400">
-              <span className="inline-flex items-center gap-1"><AppIcon name="people" />Maximum uses</span>
-              <input type="number" min={1} max={10} className={`${inputStyle} w-24`} value={uses}
-                onChange={(event) => setUses(event.currentTarget.valueAsNumber || 0)} />
-            </label>
-            <button type="button" disabled={busy} className={buttonStyle} onClick={() => void createInvitation()}>
-              <AppIcon name="plus" />Create new link
-            </button>
-          </div>
-          {invitations.map((invitation) => (
-            <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-2 text-xs text-zinc-400">
-              <span>{invitation.uses}/{invitation.max_uses} uses · Expires {new Date(invitation.expires_at).toLocaleString()}</span>
-              <button type="button" className={buttonStyle} disabled={busy} onClick={() => void revoke(invitation.id)}>
-                <AppIcon name="revoke" />Revoke
-              </button>
-            </div>
-          ))}
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1.5 text-xs text-zinc-400">
+          <span className="inline-flex items-center gap-1"><AppIcon name="timer" />Expires in (hours)</span>
+          <input type="number" min={1} max={168} className={`${inputStyle} w-24`} value={hours}
+            onChange={(event) => setHours(event.currentTarget.valueAsNumber || 0)} />
+        </label>
+        <label className="grid gap-1.5 text-xs text-zinc-400">
+          <span className="inline-flex items-center gap-1"><AppIcon name="people" />Maximum uses</span>
+          <input type="number" min={1} max={10} className={`${inputStyle} w-24`} value={uses}
+            onChange={(event) => setUses(event.currentTarget.valueAsNumber || 0)} />
+        </label>
+        <button type="button" disabled={busy} className={buttonStyle} onClick={() => void run(async () => {
+          await createInvitation();
+          onNotice?.("Invitation link created.", "success");
+        })}>
+          <AppIcon name="plus" />Create new link
+        </button>
+      </div>
+      {invitations.map((invitation) => (
+        <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-2 text-xs text-zinc-400">
+          <span>{invitation.uses}/{invitation.max_uses} uses · Expires {new Date(invitation.expires_at).toLocaleString()}</span>
+          <button type="button" className={buttonStyle} disabled={busy} onClick={() => void revoke(invitation.id)}>
+            <AppIcon name="revoke" />Revoke
+          </button>
         </div>
-      )}
+      ))}
     </section>
   );
+
+  return { busy, copyInvitation, settings };
 }

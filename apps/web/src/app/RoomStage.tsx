@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { computeExpectedPosition } from "@cineroom/media-providers";
 import type {
   Episode,
@@ -10,6 +10,7 @@ import type {
 } from "@cineroom/shared-types";
 import { AppIcon as Icon, IconButton, type AppIconName } from "./AppIcon";
 import { RemoteCallMedia } from "./RemoteCallMedia.tsx";
+import { useRoomInvitations, type RoomInviteOptions } from "./RoomInvitations";
 import type { RemoteCallTrack } from "./roomCall";
 import "./RoomStage.css";
 
@@ -81,7 +82,7 @@ export interface RoomStageProps {
   onLeave: () => void;
   onSignOut?: () => void;
   onReconnect?: () => void;
-  inviteControls?: ReactNode;
+  invite?: RoomInviteOptions;
   source: StageSource;
   playback: StagePlayback;
   series?: StageSeries | null;
@@ -454,13 +455,13 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   );
 }
 
-function People({ call, connected, participantCount, presentation }: {
-  call: StageCall;
-  connected: boolean;
-  participantCount: number;
-  presentation: StagePresentation | null;
-}) {
+function People({ roomName, call, connected, participantCount, presentation, invite, onLeave, onSignOut }: Pick<RoomStageProps,
+  "roomName" | "call" | "connected" | "participantCount" | "presentation" | "invite" | "onLeave" | "onSignOut"
+>) {
   const { activity, controlsVisible } = useTimedControls();
+  const settingsRef = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const invitations = useRoomInvitations(invite, settingsOpen);
   const visibleTracks = call.remoteTracks.filter(({ sessionId, trackName }) =>
     trackName === "screen-audio" ? sessionId === presentation?.remoteScreen?.sessionId : trackName !== "screen"
   );
@@ -468,12 +469,23 @@ function People({ call, connected, participantCount, presentation }: {
   return (
     <aside className="room-stage__people" aria-label="Room call">
       <div className="room-stage__people-heading">
-        <h2 className="room-stage__label"><Icon name="people" />{participantCount === 1 ? "1 person" : `${participantCount} people`}</h2>
-        <button className="room-stage__button room-stage__share-toggle" type="button" onClick={call.onToggleScreenShare}
-          disabled={!connected || !call.enabled} data-sharing={call.screenSharing}>
-          <Icon name={call.screenSharing ? "stopShare" : "share"} />
-          {call.screenSharing ? "Stop sharing" : "Share screen"}
-        </button>
+        <h1>{roomName}</h1>
+        <div className="room-stage__call-toolbar">
+          <span className="room-stage__label"><Icon name="people" />{participantCount === 1 ? "1 person" : `${participantCount} people`}</span>
+          <div className="room-stage__call-buttons" role="group" aria-label="Room actions">
+            <IconButton className="room-stage__button room-stage__sidebar-button room-stage__share-toggle"
+              icon={call.screenSharing ? "stopShare" : "share"} label={call.screenSharing ? "Stop sharing" : "Share screen"}
+              active={call.screenSharing} disabled={!connected || !call.enabled} onClick={call.onToggleScreenShare} />
+            {invite && <IconButton className="room-stage__button room-stage__sidebar-button"
+              icon="link" label="Copy invite link" disabled={invitations.busy}
+              onClick={() => void invitations.copyInvitation()} />}
+            {(invite || onSignOut) && <IconButton className="room-stage__button room-stage__sidebar-button"
+              icon="settings" label="Room settings" aria-expanded={settingsOpen} onClick={() => {
+                settingsRef.current?.showModal();
+                setSettingsOpen(true);
+              }} />}
+          </div>
+        </div>
       </div>
       <figure className="room-stage__camera">
         <div className="room-stage__camera-preview" {...activity}>
@@ -489,20 +501,32 @@ function People({ call, connected, participantCount, presentation }: {
           </div>
         </div>
         <figcaption>
-          <span>You</span>
-          {call.cameraActive && call.cameraInfo && <span>{call.cameraInfo}</span>}
+          <span>You{call.cameraActive && call.cameraInfo && <> · {call.cameraInfo}</>}</span>
+          <IconButton className="room-stage__button room-stage__sidebar-button room-stage__leave"
+            icon="leave" label="Leave room" onClick={onLeave} />
         </figcaption>
       </figure>
       {visibleTracks.length > 0 && <div className="room-stage__remote">
         {visibleTracks.map((track) => <RemoteCallMedia key={`${track.sessionId}:${track.trackName}`} track={track} />)}
       </div>}
+      <dialog ref={settingsRef} aria-labelledby="room-settings-title" className="room-stage__settings"
+        onClose={() => setSettingsOpen(false)}>
+        <div className="room-stage__settings-heading">
+          <h2 id="room-settings-title">Room settings</h2>
+          <IconButton className="room-stage__button room-stage__sidebar-button" icon="close" label="Close settings"
+            onClick={() => settingsRef.current?.close()} />
+        </div>
+        {invitations.settings}
+        {onSignOut && <button className="room-stage__button room-stage__button--muted" type="button"
+          onClick={onSignOut}><Icon name="signOut" />Sign out</button>}
+      </dialog>
     </aside>
   );
 }
 
 export function RoomStage({
   roomName, connected, connectionStatus, participantCount, role, onLeave, onSignOut, onReconnect,
-  inviteControls, source, playback, series, call, presentation,
+  invite, source, playback, series, call, presentation,
 }: RoomStageProps) {
   const isHost = role === "admin";
   const canChange = connected && isHost;
@@ -535,18 +559,6 @@ export function RoomStage({
 
   return (
     <div className="room-stage">
-      <header className="room-stage__header">
-        <h1>{roomName}</h1>
-        <div className="room-stage__header-actions">
-          {inviteControls && <details className="room-stage__invite">
-            <summary className="room-stage__button room-stage__button--primary"><Icon name="link" />Invite</summary>
-            <div className="room-stage__invite-panel">{inviteControls}</div>
-          </details>}
-          <button className="room-stage__button" type="button" onClick={onLeave}><Icon name="leave" />Leave room</button>
-          {onSignOut && <IconButton className="room-stage__button room-stage__button--muted room-stage__overlay-button"
-            icon="signOut" label="Sign out" onClick={onSignOut} />}
-        </div>
-      </header>
       {!connected && (
         <div className="room-stage__connection">
           <p role="status">{pending ? "Connecting to the room…" : "Connection lost"}</p>
@@ -563,7 +575,8 @@ export function RoomStage({
               connected={connected} roomPending={pending} isHost={isHost}
               fullscreen={fullscreen || expanded} onFullscreen={() => void toggleFullscreen()} />
           </section>
-          <People call={call} connected={connected} participantCount={participantCount} presentation={presentation} />
+          <People roomName={roomName} call={call} connected={connected} participantCount={participantCount}
+            presentation={presentation} invite={invite} onLeave={onLeave} onSignOut={onSignOut} />
         </div>
         <div className="room-stage__watch">
           {isHost && <VideoSourceForm source={source} connected={connected} />}
