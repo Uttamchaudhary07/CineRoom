@@ -78,8 +78,41 @@
   background: #08080a;
 }
 
+.room-stage__frame {
+  display: flex;
+  flex-direction: column;
+}
+
+.room-stage__picture {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.room-stage__frame[data-source-editor="true"] {
+  aspect-ratio: auto;
+  overflow: auto;
+}
+
+.room-stage__frame[data-source-editor="true"] .room-stage__picture {
+  aspect-ratio: 16 / 9;
+}
+
+.room-stage__source-editor {
+  flex: none;
+  max-height: min(17rem, 45dvh);
+  overflow: auto;
+  padding: 0.75rem;
+  border-top: 1px solid var(--room-line);
+  background: var(--room-panel);
+}
+
+.room-stage__source-editor .room-stage__source {
+  padding: 0;
+  border: 0;
+}
+
 .room-stage__frame[data-source-form="true"] {
-  display: grid;
   min-height: clamp(15rem, 38vw, 32rem);
   aspect-ratio: auto;
   overflow: auto;
@@ -113,27 +146,28 @@
   object-fit: contain;
 }
 
-.room-stage__presentation-controls {
+.room-stage__presentation-fullscreen {
   position: absolute;
-  inset-inline: clamp(0.5rem, 1.25vw, 1rem);
+  z-index: 2;
+  inset-inline-end: clamp(0.5rem, 1.25vw, 1rem);
   bottom: clamp(0.5rem, 1.25vw, 1rem);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  border: 1px solid #ffffff29;
-  border-radius: 0.8rem;
-  background: #111118e8;
-  padding: 0.35rem 0.5rem 0.35rem 0.75rem;
-  color: var(--room-text);
-  font-size: 0.875rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
 }
 
-.room-stage__presentation-controls .room-stage__overlay-control {
+.room-stage__presentation-fullscreen[data-visible="true"],
+.room-stage__presentation-fullscreen:focus-within:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.room-stage__presentation-fullscreen .room-stage__overlay-control {
   position: relative;
 }
 
-.room-stage__presentation-controls .room-stage__overlay-tooltip {
+.room-stage__presentation-fullscreen .room-stage__overlay-tooltip {
+  inset-inline: auto 0;
   transform: none;
 }
 
@@ -153,6 +187,7 @@
 
 .room-stage__empty--source {
   position: relative;
+  min-height: 100%;
   padding: clamp(0.9rem, 3vw, 2.25rem);
   pointer-events: auto;
   text-align: start;
@@ -697,6 +732,10 @@
   max-height: calc(100dvh - 5rem);
 }
 
+.room-stage__main[data-theater="true"] .room-stage__frame[data-source-editor="true"] .room-stage__picture {
+  min-height: 9rem;
+}
+
 .room-stage__main[data-theater="true"] .room-stage__people {
   grid-template-columns: minmax(0, 1fr);
   max-height: calc(100dvh - 2rem);
@@ -763,7 +802,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .room-stage__overlay-actions {
+  .room-stage__overlay-actions,
+  .room-stage__presentation-fullscreen {
     transition: none;
   }
 

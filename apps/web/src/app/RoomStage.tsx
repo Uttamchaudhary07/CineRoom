@@ -336,6 +336,7 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   const isDirect = state?.sourceType === "html5";
   const showPlayer = !presentation && playback.ready && !playback.error && !playback.canFollowExternal;
   const controls = useTimedControls(isDirect && showPlayer);
+  const shareControls = useTimedControls(presentation !== null);
   const [media, setMedia] = useState({ time: 0, duration: 0, volume: 1, muted: false });
 
   useEffect(() => {
@@ -382,6 +383,8 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   const silent = media.muted || media.volume === 0;
   const loading = !playback.error && !!state?.sourceId && !playback.canFollowExternal &&
     state.sourceType !== "external" && (!playback.ready || (isDirect && playback.buffering && !playback.needsGesture));
+  const showSourceEditor = isHost && connected && !presentation && !!state?.sourceId &&
+    (state.status === "paused" || state.status === "ended" || state.status === "idle" || !!playback.error);
   const placeholder = roomPending ? "Getting the room ready…"
     : playback.canFollowExternal || state?.sourceType === "external" ? "This room is watching on an attached browser tab."
     : "Waiting for the host to add a video.";
@@ -389,100 +392,107 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   return (
     <>
       <div className="room-stage__frame" data-youtube={!presentation && isYouTube && !playback.error}
-        data-source-form={sourceInPlayer} {...controls.activity}>
-        {!presentation && <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={loading} />}
-        {presentation ? (
-          <>
-            {presentation.stream && (
-              <div className="room-stage__player room-stage__screen-preview">
-                <video aria-label={presentation.label} autoPlay muted playsInline disablePictureInPicture
-                  ref={(video) => {
-                    if (video && video.srcObject !== presentation.stream) video.srcObject = presentation.stream ?? null;
-                  }} />
-              </div>
-            )}
-            <div className="room-stage__presentation-controls" role="group" aria-label="Screen share controls">
-              <span className="room-stage__label" role="status"><Icon name="share" />{presentation.label}</span>
-              <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>
-            </div>
-          </>
-        ) : sourceInPlayer ? (
-          <div className="room-stage__empty room-stage__empty--source">
-            <VideoSourceForm source={source} connected={connected} inPlayer />
-          </div>
-        ) : playback.error ? (
-          <div className="room-stage__empty room-stage__movie-error">
-            <div className="room-stage__movie-message">
-              <Icon name="alert" className="room-stage__movie-message-icon" />
-              <p role="alert">{playback.error}</p>
-              {isDirect && isHost && <p>For a streaming webpage, attach its tab with Browser Companion.</p>}
-              <button className="room-stage__button" type="button" disabled={!connected} onClick={playback.onRetry}>
-                <Icon name="refresh" />Retry video
-              </button>
-            </div>
-          </div>
-        ) : loading || !showPlayer || state?.sourceType === "external" ? (
-          <div className="room-stage__empty" data-buffering={showPlayer && loading}>
-            <div className="room-stage__movie-message">
-              {loading ? <span className="room-stage__spinner" aria-hidden="true" />
-                : <Icon name={playback.canFollowExternal ? "monitor" : "film"} className="room-stage__movie-message-icon" />}
-              <p role="status">{loading ? (showPlayer && state?.status === "playing" ? "Buffering video…" : "Loading video…") : placeholder}</p>
-              {playback.canFollowExternal && (
-                <button className="room-stage__button room-stage__button--primary room-stage__open-tab"
-                  type="button" onClick={playback.onFollowExternal} disabled={!connected}>
-                  <Icon name={state?.episodeId ? "series" : "monitor"} />
-                  {state?.episodeId ? "Follow series" : "Follow attached tab"}
-                </button>
+        data-source-form={sourceInPlayer} data-source-editor={showSourceEditor}>
+        <div className="room-stage__picture" {...(presentation ? shareControls.activity : controls.activity)}>
+          {!presentation && <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={loading} />}
+          {presentation ? (
+            <>
+              {presentation.stream && (
+                <div className="room-stage__player room-stage__screen-preview">
+                  <video aria-label={presentation.label} autoPlay muted playsInline disablePictureInPicture
+                    ref={(video) => {
+                      if (video && video.srcObject !== presentation.stream) video.srcObject = presentation.stream ?? null;
+                    }} />
+                </div>
               )}
-              {playback.canFollowExternal && state?.sourceId && !state.episodeId && (
-                <a className="room-stage__button room-stage__open-tab" href={state.sourceId} target="_blank" rel="noreferrer">
-                  <Icon name="externalLink" />Open video tab
-                </a>
-              )}
-            </div>
-          </div>
-        ) : null}
-        {isDirect && showPlayer && (
-          <div className="room-stage__overlay-actions room-stage__movie-actions" role="group" aria-label="Movie controls"
-            data-visible={controls.controlsVisible}>
-            <input className="room-stage__movie-progress" type="range" aria-label="Video position"
-              min={0} max={media.duration || 1} step={0.1} value={Math.min(media.time, media.duration)}
-              disabled={!maySeek || !media.duration} onChange={(event) => {
-                const position = event.currentTarget.valueAsNumber;
-                setMedia({ ...media, time: position });
-                playback.onCommand({ type: "SEEK", position });
-              }} />
-            <div className="room-stage__movie-buttons">
-              {transport}
-              <OverlayButton icon={silent ? "muted" : "volume"} action={silent ? "Unmute video" : "Mute video"}
-                onClick={() => {
-                  const video = playback.playerRef.current?.querySelector("video");
-                  if (!video) return;
-                  if (!video.volume) video.volume = 1;
-                  video.muted = !silent;
-                }} />
-              {speed}
-              {isHost && (
-                <label className="room-stage__player-option" title="Preferred video quality">
-                  <Icon name="quality" />
-                  <select aria-label="Preferred video quality" value={source.quality}
-                    onChange={(event) => source.onQualityChange(event.target.value as VideoQualityPreset)}>
-                    {videoQualities.map((quality) =>
-                      <option key={quality} value={quality}>{quality === "auto" ? "Auto" : quality}</option>)}
-                  </select>
-                </label>
-              )}
-              <input className="room-stage__movie-volume" type="range" aria-label="Video volume"
-                min={0} max={1} step={0.01} value={silent ? 0 : media.volume} onChange={(event) => {
-                  const video = playback.playerRef.current?.querySelector("video");
-                  if (!video) return;
-                  video.volume = event.currentTarget.valueAsNumber;
-                  video.muted = false;
-                }} />
-              <span className="room-stage__movie-fullscreen">
+              {!presentation.stream && <span className="sr-only" role="status">{presentation.label}</span>}
+              <div className="room-stage__presentation-fullscreen" data-visible={shareControls.controlsVisible}>
                 {fullscreenButton}
-              </span>
+              </div>
+            </>
+          ) : sourceInPlayer ? (
+            <div className="room-stage__empty room-stage__empty--source">
+              <VideoSourceForm source={source} connected={connected} inPlayer />
             </div>
+          ) : playback.error ? (
+            <div className="room-stage__empty room-stage__movie-error">
+              <div className="room-stage__movie-message">
+                <Icon name="alert" className="room-stage__movie-message-icon" />
+                <p role="alert">{playback.error}</p>
+                {isDirect && isHost && <p>For a streaming webpage, attach its tab with Browser Companion.</p>}
+                <button className="room-stage__button" type="button" disabled={!connected} onClick={playback.onRetry}>
+                  <Icon name="refresh" />Retry video
+                </button>
+              </div>
+            </div>
+          ) : loading || !showPlayer || state?.sourceType === "external" ? (
+            <div className="room-stage__empty" data-buffering={showPlayer && loading}>
+              <div className="room-stage__movie-message">
+                {loading ? <span className="room-stage__spinner" aria-hidden="true" />
+                  : <Icon name={playback.canFollowExternal ? "monitor" : "film"} className="room-stage__movie-message-icon" />}
+                <p role="status">{loading ? (showPlayer && state?.status === "playing" ? "Buffering video…" : "Loading video…") : placeholder}</p>
+                {playback.canFollowExternal && (
+                  <button className="room-stage__button room-stage__button--primary room-stage__open-tab"
+                    type="button" onClick={playback.onFollowExternal} disabled={!connected}>
+                    <Icon name={state?.episodeId ? "series" : "monitor"} />
+                    {state?.episodeId ? "Follow series" : "Follow attached tab"}
+                  </button>
+                )}
+                {playback.canFollowExternal && state?.sourceId && !state.episodeId && (
+                  <a className="room-stage__button room-stage__open-tab" href={state.sourceId} target="_blank" rel="noreferrer">
+                    <Icon name="externalLink" />Open video tab
+                  </a>
+                )}
+              </div>
+            </div>
+          ) : null}
+          {isDirect && showPlayer && (
+            <div className="room-stage__overlay-actions room-stage__movie-actions" role="group" aria-label="Movie controls"
+              data-visible={controls.controlsVisible}>
+              <input className="room-stage__movie-progress" type="range" aria-label="Video position"
+                min={0} max={media.duration || 1} step={0.1} value={Math.min(media.time, media.duration)}
+                disabled={!maySeek || !media.duration} onChange={(event) => {
+                  const position = event.currentTarget.valueAsNumber;
+                  setMedia({ ...media, time: position });
+                  playback.onCommand({ type: "SEEK", position });
+                }} />
+              <div className="room-stage__movie-buttons">
+                {transport}
+                <OverlayButton icon={silent ? "muted" : "volume"} action={silent ? "Unmute video" : "Mute video"}
+                  onClick={() => {
+                    const video = playback.playerRef.current?.querySelector("video");
+                    if (!video) return;
+                    if (!video.volume) video.volume = 1;
+                    video.muted = !silent;
+                  }} />
+                {speed}
+                {isHost && (
+                  <label className="room-stage__player-option" title="Preferred video quality">
+                    <Icon name="quality" />
+                    <select aria-label="Preferred video quality" value={source.quality}
+                      onChange={(event) => source.onQualityChange(event.target.value as VideoQualityPreset)}>
+                      {videoQualities.map((quality) =>
+                        <option key={quality} value={quality}>{quality === "auto" ? "Auto" : quality}</option>)}
+                    </select>
+                  </label>
+                )}
+                <input className="room-stage__movie-volume" type="range" aria-label="Video volume"
+                  min={0} max={1} step={0.01} value={silent ? 0 : media.volume} onChange={(event) => {
+                    const video = playback.playerRef.current?.querySelector("video");
+                    if (!video) return;
+                    video.volume = event.currentTarget.valueAsNumber;
+                    video.muted = false;
+                  }} />
+                <span className="room-stage__movie-fullscreen">
+                  {fullscreenButton}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+        {showSourceEditor && (
+          <div className="room-stage__source-editor">
+            <VideoSourceForm source={source} connected={connected} />
           </div>
         )}
       </div>
@@ -636,11 +646,10 @@ export function RoomStage({
           <People roomName={roomName} call={call} connected={connected} participantCount={participantCount}
             presentation={presentation} invite={invite} memberControls={memberControls} onLeave={onLeave} onSignOut={onSignOut} />
         </div>
-        {((isHost && !sourceInPlayer) || series) && (
+        {series && (
           <div className="room-stage__watch">
-            {isHost && !sourceInPlayer && <VideoSourceForm source={source} connected={connected} />}
-            {series && <Episodes series={series} currentId={playback.state?.episodeId}
-              ended={playback.state?.status === "ended"} canChange={canChange} />}
+            <Episodes series={series} currentId={playback.state?.episodeId}
+              ended={playback.state?.status === "ended"} canChange={canChange} />
           </div>
         )}
       </main>
