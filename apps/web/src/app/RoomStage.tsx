@@ -294,7 +294,8 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   const isYouTube = state?.sourceType === "youtube";
   const isDirect = state?.sourceType === "html5";
   const showPlayer = !presentation && playback.ready && !playback.error && !playback.canFollowExternal;
-  const controls = useTimedControls(isDirect && showPlayer);
+  const embeddedControlsInPlayer = isYouTube && fullscreen && showPlayer;
+  const controls = useTimedControls((isDirect && showPlayer) || embeddedControlsInPlayer);
   const shareControls = useTimedControls(presentation !== null);
   const [media, setMedia] = useState({ time: 0, duration: 0, volume: 1, muted: false });
 
@@ -328,17 +329,23 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
     const target = Math.max(0, computeExpectedPosition(state, playback.now()) + offset);
     playback.onCommand({ type: "SEEK", position: duration ? Math.min(target, duration) : target });
   };
+  const togglePlayback = playing ? () => playback.onCommand({ type: "PAUSE" }) : playback.onPlay;
   const transport = <>
     <OverlayButton icon="skipBack" action="Back 10 seconds" disabled={!maySeek} onClick={() => seek(-10)} />
     <OverlayButton icon={playing ? "pause" : "play"} disabled={!mayPlayOrPause}
       action={playing ? "Pause" : playback.needsGesture ? "Resume video" : "Play"}
-      onClick={playing ? () => playback.onCommand({ type: "PAUSE" }) : playback.onPlay} />
+      onClick={togglePlayback} />
     <OverlayButton icon="skipForward" action="Forward 10 seconds" disabled={!maySeek} onClick={() => seek(10)} />
   </>;
   const fullscreenButton = <OverlayButton icon={fullscreen ? "exitFullscreen" : "fullscreen"}
     action={fullscreen ? "Exit room fullscreen" : "Room fullscreen"} onClick={onFullscreen} />;
   const speed = <PlaybackSpeed playback={playback}
     disabled={!connected || !state?.sourceId || (!isHost && playback.permissions.canChangeSpeed !== true)} />;
+  const embeddedButtons = <>
+    {transport}
+    {speed}
+    {isYouTube && <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>}
+  </>;
   const silent = media.muted || media.volume === 0;
   const loading = !playback.error && !!state?.sourceId && !playback.canFollowExternal &&
     state.sourceType !== "external" && (!playback.ready || (isDirect && playback.buffering && !playback.needsGesture));
@@ -352,7 +359,8 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
     <>
       <div className="room-stage__frame" data-youtube={!presentation && isYouTube && !playback.error}
         data-source-form={sourceInPlayer} data-source-editor={showSourceEditor}>
-        <div className="room-stage__picture" {...(presentation ? shareControls.activity : controls.activity)}>
+        <div className="room-stage__picture" data-embedded-controls={embeddedControlsInPlayer}
+          {...(presentation ? shareControls.activity : controls.activity)}>
           {!presentation && <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={loading} />}
           {presentation ? (
             <>
@@ -405,6 +413,19 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
               </div>
             </div>
           ) : null}
+          {embeddedControlsInPlayer && (
+            <>
+              {/* Pointer events inside the YouTube iframe stay there. Leave its top and bottom controls accessible. */}
+              {!playback.needsGesture && (
+                <div className="room-stage__youtube-activity" aria-hidden="true"
+                  onClick={mayPlayOrPause ? togglePlayback : undefined} />
+              )}
+              <div className="room-stage__overlay-actions room-stage__movie-buttons room-stage__youtube-actions"
+                role="group" aria-label="Movie controls" data-visible={controls.controlsVisible}>
+                {embeddedButtons}
+              </div>
+            </>
+          )}
           {isDirect && showPlayer && (
             <div className="room-stage__overlay-actions room-stage__movie-actions" role="group" aria-label="Movie controls"
               data-visible={controls.controlsVisible}>
@@ -455,11 +476,9 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
           </div>
         )}
       </div>
-      {!isDirect && showPlayer && (
+      {!isDirect && showPlayer && !embeddedControlsInPlayer && (
         <div className="room-stage__movie-buttons room-stage__embedded-transport" role="group" aria-label="Movie controls">
-          {transport}
-          {speed}
-          {isYouTube && <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>}
+          {embeddedButtons}
         </div>
       )}
       {showPlayer && playback.needsGesture && (isDirect || isYouTube) && (

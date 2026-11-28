@@ -685,6 +685,21 @@
   cursor: pointer;
 }
 
+.room-stage__picture[data-embedded-controls="true"] {
+  --youtube-controls-clearance: clamp(4.5rem, 18%, 6rem);
+}
+
+.room-stage__youtube-activity {
+  position: absolute;
+  inset: clamp(3rem, 12%, 4.5rem) 0 var(--youtube-controls-clearance);
+}
+
+.room-stage__youtube-actions {
+  inset-inline: clamp(0.5rem, 1.25vw, 1rem);
+  bottom: var(--youtube-controls-clearance);
+  padding: 0.375rem 0.5rem;
+}
+
 .room-stage__embedded-transport {
   position: relative;
   padding: 0.5rem 0.75rem;
