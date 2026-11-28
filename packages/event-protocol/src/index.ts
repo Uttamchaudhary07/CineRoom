@@ -76,7 +76,7 @@ export type ExtensionBridgeRequest =
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "EXT_SEEK"; positionSeconds: number }
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "EXT_SET_RATE"; rate: number }
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "DISCOVER_EPISODES"; url?: string }
-  | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "NAVIGATE_EPISODE"; url: string };
+  | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "NAVIGATE_EPISODE"; url: string; seriesEpisode?: boolean };
 
 export type ExtensionBridgeResponse =
   | {

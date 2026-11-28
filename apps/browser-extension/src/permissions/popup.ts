@@ -3,6 +3,7 @@ import { APP_ORIGINS } from "../bridge/appOrigins";
 const attachBtn = document.getElementById("attach-btn");
 const statusEl = document.getElementById("status");
 const embeddedPlayers = document.getElementById("embedded-players");
+const episodeSite = document.getElementById("episode-site");
 
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -18,6 +19,40 @@ async function attach(tabId: number) {
 
 function report(error: unknown) {
   if (statusEl) statusEl.textContent = error instanceof Error ? error.message : String(error);
+}
+
+function sitePermission(url: URL) {
+  return { origins: [`${url.protocol}//${url.hostname}/*`] };
+}
+
+function grantSiteButton(url: URL, onGranted: () => void | Promise<void>) {
+  const button = document.createElement("button");
+  button.textContent = "Allow " + url.host;
+  button.addEventListener("click", () => {
+    void chrome.permissions.request(sitePermission(url)).then(async (granted) => {
+      if (!granted) return;
+      await onGranted();
+      button.remove();
+    }).catch(report);
+  });
+  return button;
+}
+
+async function showPendingEpisodeSite() {
+  const { pendingEpisodeSite } = await chrome.storage.session.get("pendingEpisodeSite");
+  if (!episodeSite) return;
+  episodeSite.replaceChildren();
+  if (typeof pendingEpisodeSite !== "string") return;
+  const url = new URL(pendingEpisodeSite);
+  if (await chrome.permissions.contains(sitePermission(url))) return;
+
+  const description = document.createElement("p");
+  description.textContent = "Allow the episode site to continue with the room.";
+  episodeSite.append(description, grantSiteButton(url, async () => {
+    const pending = await chrome.storage.session.get("pendingEpisodeSite");
+    if (pending.pendingEpisodeSite === pendingEpisodeSite) await chrome.storage.session.remove("pendingEpisodeSite");
+    if (statusEl) statusEl.textContent = "Allowed. Return to CineRoom to continue.";
+  }));
 }
 
 attachBtn?.addEventListener("click", () => {
@@ -39,19 +74,14 @@ async function showEmbeddedPlayers() {
   embeddedPlayers.append(description);
   for (const origin of available) {
     const url = new URL(origin);
-    const pattern = `${url.protocol}//${url.hostname}/*`;
-    if (await chrome.permissions.contains({ origins: [pattern] })) continue;
-    const button = document.createElement("button");
-    button.textContent = "Allow " + url.host;
-    button.addEventListener("click", () => {
-      void chrome.permissions.request({ origins: [pattern] }).then(async (granted) => {
-        if (!granted) return;
-        await attach(tab.id);
-        button.remove();
-      }).catch(report);
-    });
-    embeddedPlayers.append(button);
+    if (await chrome.permissions.contains(sitePermission(url))) continue;
+    embeddedPlayers.append(grantSiteButton(url, async () => {
+      const { playerTab } = await chrome.storage.session.get("playerTab");
+      if (playerTab?.id !== tab.id) await attach(tab.id);
+      else if (statusEl) statusEl.textContent = "Player allowed. Return to CineRoom to continue.";
+    }));
   }
 }
 
 void showEmbeddedPlayers().catch(() => {});
+void showPendingEpisodeSite().catch(report);

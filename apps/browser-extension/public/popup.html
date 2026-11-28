@@ -41,11 +41,13 @@
         font-size: 11px;
         color: #d4d4d8;
       }
+      #episode-site,
       #embedded-players {
         display: grid;
         gap: 6px;
         margin-top: 10px;
       }
+      #episode-site p,
       #embedded-players p {
         margin: 0;
       }
@@ -55,6 +57,7 @@
     <h1>CineRoom Companion</h1>
     <p>Attach this tab's video player to your active CineRoom session.</p>
     <button id="attach-btn">Attach This Tab to CineRoom</button>
+    <div id="episode-site"></div>
     <div id="embedded-players"></div>
     <div id="status" role="status"></div>
     <script src="popup.js"></script>

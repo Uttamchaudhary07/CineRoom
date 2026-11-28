@@ -25,7 +25,7 @@ interface RoomState {
 function isHttpUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 4096) return false;
   const url = URL.parse(value);
-  return url?.protocol === "https:" || url?.protocol === "http:";
+  return !!url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
 }
 
 function isPlaybackCommand(command: PlaybackCommand | undefined): command is PlaybackCommand {
@@ -269,8 +269,7 @@ export class RoomDurableObject extends DurableObject {
           !Array.isArray(parsed.episodes) || !parsed.episodes.length || parsed.episodes.length > 200 ||
           !parsed.episodes.every((episode) =>
             episode && typeof episode.id === "string" && typeof episode.title === "string" &&
-            Number.isFinite(episode.sortOrder) && isHttpUrl(episode.url) &&
-            new URL(episode.url).origin === new URL(parsed.seriesUrl).origin) ||
+            Number.isFinite(episode.sortOrder) && isHttpUrl(episode.url)) ||
           new Set(parsed.episodes.map((episode) => episode.id)).size !== parsed.episodes.length
         ) {
           this.sendToSocket(ws, { type: "ERROR", code: "INVALID_SERIES", message: "Invalid episode list" });

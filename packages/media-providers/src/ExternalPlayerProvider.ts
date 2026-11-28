@@ -112,8 +112,8 @@ export class ExternalPlayerProvider implements MediaProvider {
     await sendBridgeRequest({ type: "EXT_PLAY" });
   }
 
-  async navigate(url: string): Promise<void> {
-    await sendBridgeRequest({ type: "NAVIGATE_EPISODE", url });
+  async navigate(url: string, seriesEpisode = false): Promise<void> {
+    await sendBridgeRequest({ type: "NAVIGATE_EPISODE", url, seriesEpisode });
   }
 
   async pause(): Promise<void> {

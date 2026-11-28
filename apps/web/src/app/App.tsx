@@ -182,14 +182,14 @@ export function App({ accessToken, signIn, signOut, client }: {
         const provider = providerRef.current;
         if (!provider || videoFailedRef.current || wsRef.current !== ws || roomPlaybackRef.current !== state) return;
         if (provider instanceof ExternalPlayerProvider && navigationRef.current !== state.sourceId) {
-          await provider.navigate(state.sourceId);
+          await provider.navigate(state.sourceId, !!state.episodeId);
           navigationRef.current = state.sourceId;
         }
         const local = await provider.getState();
         if (wsRef.current !== ws || roomPlaybackRef.current !== state) return;
         if (state.sourceType === "external" && (local.status === "idle" || local.sourceId !== state.sourceId)) return;
         if (state.episodeId && state.status === "buffering") {
-          sendWs({ type: "EPISODE_READY", episodeId: state.episodeId });
+          if (roleRef.current === "admin") sendWs({ type: "EPISODE_READY", episodeId: state.episodeId });
           return;
         }
         if (state.status !== "playing" && (local.status === "playing" || (wasPlaying && local.status === "buffering"))) {
@@ -522,6 +522,7 @@ export function App({ accessToken, signIn, signOut, client }: {
         ? await sendBridgeRequest({ type: "GET_ACTIVE_PLAYER_STATE" }) as PlaybackState
         : null;
       if (player?.status === "idle") {
+        if (await discoverEpisodesViaExtension(true)) return;
         throw new Error("Open the video in its tab. If it uses an embedded player, allow that player’s site in Browser Companion.");
       }
       const input = player?.sourceId ?? mediaUrl.trim();
@@ -638,12 +639,15 @@ export function App({ accessToken, signIn, signOut, client }: {
         url: string;
         episodes: Episode[];
       };
-      if (socket !== wsRef.current || (automatic && discovered.episodes.length < 2)) return;
+      if (socket !== wsRef.current || (automatic && discovered.episodes.length < 2)) return false;
       setSeries(discovered);
-      if (automatic) return;
-      notify(discovered.episodes.length ? `Found ${discovered.episodes.length} episodes.` : "No episodes found. You can add a link manually.");
+      if (!automatic) {
+        notify(discovered.episodes.length ? `Found ${discovered.episodes.length} episodes.` : "No episodes found. You can add a link manually.");
+      }
+      return discovered.episodes.length > 0;
     } catch (err) {
       if (!automatic) notify(err instanceof Error ? err.message : "Could not find episodes on the attached tab.", "error");
+      return false;
     }
   };
 
