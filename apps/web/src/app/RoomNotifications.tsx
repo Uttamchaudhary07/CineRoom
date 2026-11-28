@@ -41,7 +41,7 @@ function Notice({ notice, onDismiss }: { notice: RoomNotice; onDismiss: (id: num
   }, [notice.id, notice.kind, onDismiss]);
 
   return (
-    <div className="pointer-events-auto flex items-start gap-3 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-zinc-100 shadow-xl">
+    <div className="flex items-start gap-3 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-zinc-100 shadow-xl">
       <AppIcon name={noticeAppearance[notice.kind].icon} className={"mt-0.5 " + noticeAppearance[notice.kind].color} />
       <p role={notice.kind === "error" ? "alert" : "status"} className="min-w-0 flex-1 break-words text-sm leading-5">
         {notice.message}
@@ -49,7 +49,7 @@ function Notice({ notice, onDismiss }: { notice: RoomNotice; onDismiss: (id: num
       <IconButton
         icon="close"
         label="Dismiss notification"
-        className="-m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-200"
+        className="pointer-events-auto -m-1 flex size-7 shrink-0 items-center justify-center rounded-md text-zinc-300 hover:bg-zinc-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-200"
         onClick={() => onDismiss(notice.id)}
       />
     </div>
