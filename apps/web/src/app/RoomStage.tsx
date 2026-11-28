@@ -3,6 +3,7 @@ import { computeExpectedPosition } from "@cineroom/media-providers";
 import type {
   Episode,
   MediaSourceType,
+  MemberPermissions,
   PlaybackCommand,
   PlaybackState,
   RoomRole,
@@ -11,6 +12,7 @@ import type {
 import { AppIcon as Icon, IconButton, type AppIconName } from "./AppIcon";
 import { RemoteCallMedia } from "./RemoteCallMedia.tsx";
 import { useRoomInvitations, type RoomInviteOptions } from "./RoomInvitations";
+import { RoomMemberPermissions, type RoomMemberPermissionsProps } from "./RoomMemberPermissions";
 import type { RemoteCallTrack } from "./roomCall";
 import "./RoomStage.css";
 
@@ -35,6 +37,7 @@ interface StagePlayback {
   error: string | null;
   needsGesture: boolean;
   rate: number;
+  permissions: Partial<MemberPermissions>;
   youTubeProgress: { time: number; duration: number } | null;
   playerRef: RefObject<HTMLDivElement>;
   canFollowExternal: boolean;
@@ -91,6 +94,7 @@ export interface RoomStageProps {
   onSignOut?: () => void;
   onReconnect?: () => void;
   invite?: RoomInviteOptions;
+  memberControls?: RoomMemberPermissionsProps;
   source: StageSource;
   playback: StagePlayback;
   series?: StageSeries | null;
@@ -355,6 +359,9 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   }, [controls.revealControls, playback.needsGesture]);
 
   const playing = state?.status === "playing" && !playback.needsGesture;
+  const maySeek = connected && (isHost || playback.permissions.canSeek === true);
+  const mayPlayOrPause = connected && (isHost || (playing ? playback.permissions.canPause === true
+    : state?.status === "playing" || playback.permissions.canPlay === true));
   const seek = (offset: number) => {
     if (!state) return;
     const duration = isDirect ? media.duration : playback.youTubeProgress?.duration;
@@ -362,15 +369,16 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
     playback.onCommand({ type: "SEEK", position: duration ? Math.min(target, duration) : target });
   };
   const transport = <>
-    <OverlayButton icon="skipBack" action="Back 10 seconds" disabled={!connected} onClick={() => seek(-10)} />
-    <OverlayButton icon={playing ? "pause" : "play"} disabled={!connected}
+    <OverlayButton icon="skipBack" action="Back 10 seconds" disabled={!maySeek} onClick={() => seek(-10)} />
+    <OverlayButton icon={playing ? "pause" : "play"} disabled={!mayPlayOrPause}
       action={playing ? "Pause" : playback.needsGesture ? "Resume video" : "Play"}
       onClick={playing ? () => playback.onCommand({ type: "PAUSE" }) : playback.onPlay} />
-    <OverlayButton icon="skipForward" action="Forward 10 seconds" disabled={!connected} onClick={() => seek(10)} />
+    <OverlayButton icon="skipForward" action="Forward 10 seconds" disabled={!maySeek} onClick={() => seek(10)} />
   </>;
   const fullscreenButton = <OverlayButton icon={fullscreen ? "exitFullscreen" : "fullscreen"}
     action={fullscreen ? "Exit room fullscreen" : "Room fullscreen"} onClick={onFullscreen} />;
-  const speed = <PlaybackSpeed playback={playback} disabled={!connected || !state?.sourceId} />;
+  const speed = <PlaybackSpeed playback={playback}
+    disabled={!connected || !state?.sourceId || (!isHost && playback.permissions.canChangeSpeed !== true)} />;
   const silent = media.muted || media.volume === 0;
   const loading = !playback.error && !!state?.sourceId && !playback.canFollowExternal &&
     state.sourceType !== "external" && (!playback.ready || (isDirect && playback.buffering && !playback.needsGesture));
@@ -439,7 +447,7 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
             data-visible={controls.controlsVisible}>
             <input className="room-stage__movie-progress" type="range" aria-label="Video position"
               min={0} max={media.duration || 1} step={0.1} value={Math.min(media.time, media.duration)}
-              disabled={!connected || !media.duration} onChange={(event) => {
+              disabled={!maySeek || !media.duration} onChange={(event) => {
                 const position = event.currentTarget.valueAsNumber;
                 setMedia({ ...media, time: position });
                 playback.onCommand({ type: "SEEK", position });
@@ -481,7 +489,7 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
       {!isDirect && showPlayer && (
         <div className="room-stage__movie-buttons room-stage__embedded-transport" role="group" aria-label="Movie controls">
           {isYouTube && playback.youTubeProgress && (
-            <YouTubeTimeline key={state?.sourceId} {...playback.youTubeProgress} disabled={!connected || !isHost}
+            <YouTubeTimeline key={state?.sourceId} {...playback.youTubeProgress} disabled={!maySeek}
               onSeek={(position) => playback.onCommand({ type: "SEEK", position })} />
           )}
           {transport}
@@ -498,8 +506,8 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   );
 }
 
-function People({ roomName, call, connected, participantCount, presentation, invite, onLeave, onSignOut }: Pick<RoomStageProps,
-  "roomName" | "call" | "connected" | "participantCount" | "presentation" | "invite" | "onLeave" | "onSignOut"
+function People({ roomName, call, connected, participantCount, presentation, invite, memberControls, onLeave, onSignOut }: Pick<RoomStageProps,
+  "roomName" | "call" | "connected" | "participantCount" | "presentation" | "invite" | "memberControls" | "onLeave" | "onSignOut"
 >) {
   const { activity, controlsVisible } = useTimedControls();
   const settingsRef = useRef<HTMLDialogElement>(null);
@@ -522,7 +530,7 @@ function People({ roomName, call, connected, participantCount, presentation, inv
             {invite && <IconButton className="room-stage__button room-stage__sidebar-button"
               icon="link" label="Copy invite link" disabled={invitations.busy}
               onClick={() => void invitations.copyInvitation()} />}
-            {(invite || onSignOut) && <IconButton className="room-stage__button room-stage__sidebar-button"
+            {(invite || memberControls || onSignOut) && <IconButton className="room-stage__button room-stage__sidebar-button"
               icon="settings" label="Room settings" aria-expanded={settingsOpen} onClick={() => {
                 settingsRef.current?.showModal();
                 setSettingsOpen(true);
@@ -564,6 +572,7 @@ function People({ roomName, call, connected, participantCount, presentation, inv
           <IconButton className="room-stage__button room-stage__sidebar-button" icon="close" label="Close settings"
             onClick={() => settingsRef.current?.close()} />
         </div>
+        {memberControls && <RoomMemberPermissions {...memberControls} />}
         {invitations.settings}
         {onSignOut && <button className="room-stage__button room-stage__button--muted" type="button"
           onClick={onSignOut}><Icon name="signOut" />Sign out</button>}
@@ -574,7 +583,7 @@ function People({ roomName, call, connected, participantCount, presentation, inv
 
 export function RoomStage({
   roomName, connected, connectionStatus, participantCount, role, onLeave, onSignOut, onReconnect,
-  invite, source, playback, series, call, presentation,
+  invite, memberControls, source, playback, series, call, presentation,
 }: RoomStageProps) {
   const isHost = role === "admin";
   const canChange = connected && isHost;
@@ -625,7 +634,7 @@ export function RoomStage({
               fullscreen={fullscreen || expanded} onFullscreen={() => void toggleFullscreen()} />
           </section>
           <People roomName={roomName} call={call} connected={connected} participantCount={participantCount}
-            presentation={presentation} invite={invite} onLeave={onLeave} onSignOut={onSignOut} />
+            presentation={presentation} invite={invite} memberControls={memberControls} onLeave={onLeave} onSignOut={onSignOut} />
         </div>
         {((isHost && !sourceInPlayer) || series) && (
           <div className="room-stage__watch">

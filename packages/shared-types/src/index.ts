@@ -60,6 +60,22 @@ export interface MemberPermissions {
   canInvite: boolean;
 }
 
+export const PLAYBACK_PERMISSIONS = {
+  PLAY: "canPlay",
+  PAUSE: "canPause",
+  SEEK: "canSeek",
+  SET_RATE: "canChangeSpeed",
+} as const;
+
+export const MANAGED_MEMBER_PERMISSIONS = Object.values(PLAYBACK_PERMISSIONS);
+export type ManagedMemberPermission = typeof MANAGED_MEMBER_PERMISSIONS[number];
+
+export interface MemberPlaybackAccess {
+  userId: string;
+  displayName: string;
+  permissions: Partial<Record<ManagedMemberPermission, boolean>>;
+}
+
 // ─── Series ───────────────────────────────────────────────────────────────────
 
 export interface Episode {

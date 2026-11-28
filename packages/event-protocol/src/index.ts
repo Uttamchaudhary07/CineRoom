@@ -1,5 +1,8 @@
 import type {
   Episode,
+  ManagedMemberPermission,
+  MemberPermissions,
+  MemberPlaybackAccess,
   PlaybackCommand,
   PlaybackState,
   PresentationState,
@@ -35,6 +38,7 @@ export type ClientToServerMessage =
   | { type: "SFU_READY" }
   | { type: "PING"; id?: string }
   | { type: "PLAYBACK_COMMAND"; command: PlaybackCommand }
+  | { type: "SET_MEMBER_PLAYBACK_ACCESS"; userId: string; permission: ManagedMemberPermission; allowed: boolean }
   | { type: "EPISODE_ENDED"; episodeId: string; playbackVersion: number }
   | { type: "EPISODE_READY"; episodeId: string }
   | { type: "SET_SERIES"; seriesUrl: string; provider: string; episodes: Episode[]; currentEpisodeId: string | null }
@@ -55,9 +59,12 @@ export type ServerToClientMessage =
       sfuEnabled: boolean;
       series: SeriesSession | null;
       role: RoomRole;
+      permissions?: Partial<MemberPermissions>;
       version: number;
     }
   | { type: "PLAYBACK_STATE"; playback: PlaybackState; seek?: boolean }
+  | { type: "MEMBER_PERMISSIONS"; permissions: Partial<MemberPermissions> }
+  | { type: "MEMBER_PLAYBACK_ACCESS"; members: MemberPlaybackAccess[] }
   | { type: "EPISODE_CHANGED"; episode: Episode; playback: PlaybackState }
   | { type: "SERIES_STATE"; series: SeriesSession | null }
   | { type: "PRESENTATION_STATE"; presentation: PresentationState }

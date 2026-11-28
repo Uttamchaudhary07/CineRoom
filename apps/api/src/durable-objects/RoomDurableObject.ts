@@ -3,16 +3,14 @@ import type { Env } from "../index";
 import { ROOM_SOCKET_PROTOCOL, type RoomAccess } from "../roomAccess";
 import { RealtimeCall, type CallConnection } from "../realtimeCall";
 import type { ClientToServerMessage, ServerToClientMessage } from "@cineroom/event-protocol";
-import type { Episode, PlaybackCommand, PlaybackState, PresentationState, SeriesSession } from "@cineroom/shared-types";
+import {
+  MANAGED_MEMBER_PERMISSIONS, PLAYBACK_PERMISSIONS, type Episode, type MemberPlaybackAccess, type PlaybackCommand,
+  type PlaybackState, type PresentationState, type SeriesSession,
+} from "@cineroom/shared-types";
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const MAX_PARTICIPANTS = 10;
-const PLAYBACK_PERMISSIONS = {
-  PLAY: "canPlay",
-  PAUSE: "canPause",
-  SEEK: "canSeek",
-  SET_RATE: "canChangeSpeed",
-} as const;
+const PLAYBACK_ACCESS_KEY = "playback-access";
 
 interface RoomState {
   roomId: string;
@@ -65,11 +63,17 @@ export class RoomDurableObject extends DurableObject {
     streamId: null,
   };
   private series: SeriesSession | null = null;
+  private memberPlaybackAccess = new Map<string, MemberPlaybackAccess["permissions"]>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.call = new RealtimeCall(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      const state = await ctx.storage.get<RoomState>("room");
+      const [state, playbackAccess] = await Promise.all([
+        ctx.storage.get<RoomState>("room"),
+        ctx.storage.get<Array<[string, MemberPlaybackAccess["permissions"]]>>(PLAYBACK_ACCESS_KEY),
+      ]);
+      if (playbackAccess) this.memberPlaybackAccess = new Map(playbackAccess);
       if (state) {
         this.roomId = state.roomId;
         this.playback = state.playback;
@@ -130,6 +134,7 @@ export class RoomDurableObject extends DurableObject {
       sfuEnabled: this.call.enabled,
       series: this.series,
       role: access.role,
+      permissions: this.effectivePermissions(access),
       version: this.version,
     });
     if (this.call.enabled) this.sendToSocket(server, { type: "CALL_TRACKS", tracks: this.call.tracks(server) });
@@ -139,6 +144,8 @@ export class RoomDurableObject extends DurableObject {
       type: "PRESENCE_UPDATE",
       participants: this.getParticipants(),
     });
+
+    this.publishMemberPlaybackAccess();
 
     return new Response(null, {
       status: 101,
@@ -194,6 +201,24 @@ export class RoomDurableObject extends DurableObject {
         break;
       }
 
+      case "SET_MEMBER_PLAYBACK_ACCESS": {
+        if (!isAdmin) {
+          deny();
+          break;
+        }
+        const { userId, permission, allowed } = parsed;
+        const target = this.getRoomConnections().find(({ access }) =>
+          access.userId === userId && access.role === "member");
+        if (!target || typeof allowed !== "boolean" || !MANAGED_MEMBER_PERMISSIONS.includes(permission)) {
+          this.sendToSocket(ws, { type: "ERROR", code: "INVALID_MEMBER_PERMISSION", message: "Choose a connected member and a playback permission." });
+          break;
+        }
+        this.memberPlaybackAccess.set(userId, { ...this.memberPlaybackAccess.get(userId), [permission]: allowed });
+        await this.ctx.storage.put(PLAYBACK_ACCESS_KEY, [...this.memberPlaybackAccess]);
+        this.publishMemberPlaybackAccess(userId);
+        break;
+      }
+
       case "PLAYBACK_COMMAND": {
         const cmd = parsed.command;
         if (!isPlaybackCommand(cmd)) {
@@ -201,7 +226,7 @@ export class RoomDurableObject extends DurableObject {
           break;
         }
         if (!isAdmin && (cmd.type === "SET_SOURCE" || cmd.type === "NEXT_EPISODE" ||
-          attachment.permissions?.[PLAYBACK_PERMISSIONS[cmd.type]] !== true)) {
+          this.effectivePermissions(attachment)[PLAYBACK_PERMISSIONS[cmd.type]] !== true)) {
           deny();
           break;
         }
@@ -413,6 +438,7 @@ export class RoomDurableObject extends DurableObject {
       this.broadcast({ type: "PRESENTATION_STATE", presentation: this.presentation });
     }
     this.broadcast({ type: "PRESENCE_UPDATE", participants: remaining });
+    this.publishMemberPlaybackAccess();
 
     if (remaining.length === 0) {
       const deleteAfter = Date.now() + IDLE_TIMEOUT_MS;
@@ -427,7 +453,7 @@ export class RoomDurableObject extends DurableObject {
     await this.ctx.blockConcurrencyWhile(async () => {
       const deleteAfter = await this.ctx.storage.get<number>("deleteAfter");
       if (!deleteAfter || deleteAfter > Date.now() || this.getParticipants().length > 0) return;
-      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.delete(["room", "deleteAfter"]);
       this.version = 0;
       this.playback = {
         sourceId: null,
@@ -480,6 +506,37 @@ export class RoomDurableObject extends DurableObject {
       .map((sock) => sock.deserializeAttachment() as RoomAccess | null)
       .filter((access): access is RoomAccess => access !== null)
       .map(({ userId, displayName }) => ({ userId, displayName }));
+  }
+
+  private effectivePermissions(access: RoomAccess) {
+    return { ...access.permissions, ...this.memberPlaybackAccess.get(access.userId) };
+  }
+
+  private getRoomConnections() {
+    return this.ctx.getWebSockets().flatMap((socket) => {
+      if (socket.readyState !== WebSocket.OPEN) return [];
+      const access = socket.deserializeAttachment() as RoomAccess | null;
+      return access ? [{ socket, access }] : [];
+    });
+  }
+
+  private publishMemberPlaybackAccess(changedUserId?: string) {
+    const connections = this.getRoomConnections();
+    const members = new Map<string, MemberPlaybackAccess>();
+    for (const { access } of connections) {
+      if (access.role === "member") members.set(access.userId, {
+        userId: access.userId,
+        displayName: access.displayName,
+        permissions: this.effectivePermissions(access),
+      });
+    }
+    for (const { socket, access } of connections) {
+      if (access.role === "admin") {
+        this.sendToSocket(socket, { type: "MEMBER_PLAYBACK_ACCESS", members: [...members.values()] });
+      } else if (access.userId === changedUserId) {
+        this.sendToSocket(socket, { type: "MEMBER_PERMISSIONS", permissions: this.effectivePermissions(access) });
+      }
+    }
   }
 
   private sendToSocket(ws: WebSocket, msg: ServerToClientMessage): void {

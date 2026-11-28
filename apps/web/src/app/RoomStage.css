@@ -443,6 +443,44 @@
   box-shadow: 0 16px 40px #0009;
 }
 
+.room-stage__permissions,
+.room-stage__permissions fieldset {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.room-stage__permissions {
+  padding: 0.8rem;
+  border: 1px solid var(--room-line);
+  border-radius: 0.65rem;
+}
+
+.room-stage__permissions h3 {
+  color: var(--room-text);
+  font-size: 0.95rem;
+  font-weight: 640;
+}
+
+.room-stage__permissions p,
+.room-stage__permissions legend {
+  color: var(--room-muted);
+  font-size: 0.83rem;
+}
+
+.room-stage__permissions legend {
+  margin-bottom: 0.45rem;
+}
+
+.room-stage__permissions select {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--room-line);
+  border-radius: 0.5rem;
+  background: var(--room-control);
+  color: var(--room-text);
+}
+
 .room-stage__settings::backdrop {
   background: #0009;
 }
@@ -547,6 +585,7 @@
 
 .room-stage__overlay-tooltip {
   position: absolute;
+  pointer-events: none;
   z-index: 2;
   bottom: calc(100% + 0.375rem);
   inset-inline-start: 50%;

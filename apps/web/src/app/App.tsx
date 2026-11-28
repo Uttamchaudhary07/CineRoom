@@ -30,6 +30,9 @@ import {
 } from "@cineroom/media-providers";
 import {
   DEFAULT_PLAYBACK_QUALITY,
+  PLAYBACK_PERMISSIONS,
+  type MemberPermissions,
+  type MemberPlaybackAccess,
   type Episode,
   type MediaSourceType,
   type PlaybackCommand,
@@ -112,6 +115,9 @@ export function App({ accessToken, signIn, signOut, client }: {
   const seriesImportRef = useRef<SeriesImportRequest | null>(null);
   const [roomSeries, setRoomSeries] = useState<SeriesSession | null>(null);
   const [roomRole, setRoomRole] = useState<RoomRole | null>(null);
+  const [permissions, setPermissions] = useState<Partial<MemberPermissions>>({});
+  const permissionsRef = useRef<Partial<MemberPermissions>>({});
+  const [memberPlayback, setMemberPlayback] = useState<MemberPlaybackAccess[]>([]);
   const [episodeUrl, setEpisodeUrl] = useState("");
   const visibleEpisodes = series?.episodes ?? roomSeries?.episodes ?? [];
 
@@ -168,8 +174,19 @@ export function App({ accessToken, signIn, signOut, client }: {
     }
   };
 
+  const canControlPlayback = (command: PlaybackCommand["type"]) => {
+    if (roleRef.current === "admin") return true;
+    if (command === "SET_SOURCE" || command === "NEXT_EPISODE") return false;
+    return permissionsRef.current[PLAYBACK_PERMISSIONS[command]] === true;
+  };
+
   const sendPlaybackCommand = (command: PlaybackCommand) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) sendWs({ type: "PLAYBACK_COMMAND", command });
+    if (canControlPlayback(command.type)) sendWs({ type: "PLAYBACK_COMMAND", command });
+  };
+
+  const updatePlaybackPermissions = (next: Partial<MemberPermissions>) => {
+    permissionsRef.current = next;
+    setPermissions(next);
   };
 
   const cancelSeriesImport = () => {
@@ -263,8 +280,8 @@ export function App({ accessToken, signIn, signOut, client }: {
           ping && localClock() - ping.sentAt < 650) return;
         const now = serverNow();
         const drift = evaluateDrift(local.positionSeconds, state, now);
-        const hostYouTube = state.sourceType === "youtube" && roleRef.current === "admin";
-        if (hostYouTube && local.status === state.status && (state.status === "playing" || state.status === "paused")) {
+        const maySeekInYouTube = state.sourceType === "youtube" && canControlPlayback("SEEK");
+        if (maySeekInYouTube && local.status === state.status && (state.status === "playing" || state.status === "paused")) {
           // The YouTube iframe has no seek event. Identify jumps too large to be normal playback.
           const previous = previousYouTubeSample;
           previousYouTubeSample = { position: local.positionSeconds, at: now };
@@ -378,6 +395,8 @@ export function App({ accessToken, signIn, signOut, client }: {
           setCallEnabled(msg.sfuEnabled);
           setRoomRole(msg.role);
           roleRef.current = msg.role;
+          updatePlaybackPermissions(msg.permissions ?? {});
+          setMemberPlayback([]);
           setRoomSeries(msg.series);
           setParticipants(msg.participants);
           setPresentation(msg.presentation?.isPresenting ? msg.presentation : null);
@@ -412,6 +431,12 @@ export function App({ accessToken, signIn, signOut, client }: {
           break;
         case "PRESENTATION_STATE":
           setPresentation(msg.presentation.isPresenting ? msg.presentation : null);
+          break;
+        case "MEMBER_PERMISSIONS":
+          updatePlaybackPermissions(msg.permissions);
+          break;
+        case "MEMBER_PLAYBACK_ACCESS":
+          setMemberPlayback(msg.members);
           break;
         case "PLAYBACK_STATE":
           syncProviderToServerState(msg.playback, ws, msg.seek);
@@ -502,6 +527,8 @@ export function App({ accessToken, signIn, signOut, client }: {
     setParticipants([]);
     setRoomRole(null);
     roleRef.current = null;
+    updatePlaybackPermissions({});
+    setMemberPlayback([]);
     setRoomSeries(null);
     setSeries(null);
     setEpisodeUrl("");
@@ -548,7 +575,7 @@ export function App({ accessToken, signIn, signOut, client }: {
           setVideoBuffering(status === "buffering");
           if (
             type === "html5" || (type === "external" && sourceId !== roomPlaybackRef.current?.sourceId) ||
-            roleRef.current !== "admin" || suppressLocalEventsRef.current ||
+            suppressLocalEventsRef.current ||
             wsRef.current?.readyState !== WebSocket.OPEN || status === roomPlaybackRef.current?.status
           ) return;
           if (status === "playing") sendPlaybackCommand({ type: "PLAY" });
@@ -588,8 +615,10 @@ export function App({ accessToken, signIn, signOut, client }: {
     const state = roomPlaybackRef.current;
     if (!provider || !state || wsRef.current?.readyState !== WebSocket.OPEN) return;
     const roomIsPlaying = state.status === "playing";
-    if (!roomIsPlaying) sendPlaybackCommand({ type: "PLAY" });
-    if (!roomIsPlaying && roomRole !== "admin") return;
+    if (!roomIsPlaying) {
+      if (!canControlPlayback("PLAY")) return;
+      sendPlaybackCommand({ type: "PLAY" });
+    }
     try {
       if (roomIsPlaying && provider.type !== "external") {
         await provider.seek(computeExpectedPosition(state, serverNow()));
@@ -956,6 +985,10 @@ export function App({ accessToken, signIn, signOut, client }: {
           onLeave={disconnectRoom}
           onSignOut={leaveAccount}
           onReconnect={() => connectRoom(room)}
+          memberControls={roomRole === "admin" && connected ? {
+            members: memberPlayback,
+            onChange: (userId, permission, allowed) => sendWs({ type: "SET_MEMBER_PLAYBACK_ACCESS", userId, permission, allowed }),
+          } : undefined}
           invite={client && roomRole === "admin" && connected
             ? { client, roomId: room.id, onNotice: notify } : undefined}
           source={{
@@ -986,6 +1019,7 @@ export function App({ accessToken, signIn, signOut, client }: {
             error: videoError,
             needsGesture: needsPlaybackGesture,
             rate: playbackRate,
+            permissions,
             youTubeProgress: playbackState?.sourceType === "youtube" && youTubeProgress?.sourceId === playbackState.sourceId
               ? youTubeProgress : null,
             playerRef: playerContainerRef,
