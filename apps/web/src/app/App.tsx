@@ -727,6 +727,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     if (!seriesImport) return;
     let timer: number;
     let loadingSince: number | undefined;
+    let bridgeReady = false;
     let active = true;
     const isCurrent = () => active && seriesImportRef.current === seriesImport &&
       wsRef.current === seriesImport.socket && seriesImport.socket.readyState === WebSocket.OPEN;
@@ -734,7 +735,16 @@ export function App({ accessToken, signIn, signOut, client }: {
     const importAndStart = async () => {
       if (!isCurrent()) return;
       try {
-        const result = await sendBridgeRequest({ type: "IMPORT_SERIES", url: seriesImport.url }) as CompanionSeriesImport;
+        if (!bridgeReady) {
+          try {
+            await sendBridgeRequest({ type: "PING_EXTENSION" });
+          } catch {
+            throw new Error("Browser Companion isn’t connected. Install or reload it in Chrome or Brave, then refresh CineRoom.");
+          }
+          if (!isCurrent()) return;
+          bridgeReady = true;
+        }
+        const result = await sendBridgeRequest({ type: "IMPORT_SERIES", url: seriesImport.url }, 15000) as CompanionSeriesImport;
         if (!isCurrent()) return;
         if (result.status === "ready") {
           const first = result.episodes[0];
@@ -756,7 +766,10 @@ export function App({ accessToken, signIn, signOut, client }: {
       } catch (error) {
         if (!isCurrent()) return;
         cancelSeriesImport();
-        notify(error instanceof Error ? error.message : "Could not start this series.", "error");
+        const message = error instanceof Error ? error.message : "Could not start this series.";
+        notify(message === "Unsupported bridge request" || message === "Extension bridge request timed out: IMPORT_SERIES"
+          ? "Browser Companion couldn’t start the series. Reload the extension, refresh CineRoom, and try again."
+          : message, "error");
       }
     };
     void importAndStart();

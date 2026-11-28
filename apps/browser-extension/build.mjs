@@ -3,20 +3,21 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const isWatch = process.argv.includes("--watch");
 const configuredOrigins = process.env.CINEROOM_APP_ORIGINS ?? process.env.CINEROOM_APP_ORIGIN ?? "";
-const publicOrigins = [...new Set(configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean)
-  .map((value) => new URL(value).origin))];
+const publicOrigins = [...new Set([
+  "https://cineroom-uttam.vercel.app",
+  "https://cineroom-api.uttamchaudhary020.workers.dev",
+  ...configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean).map((value) => new URL(value).origin),
+])];
 if (publicOrigins.some((origin) => !origin.startsWith("https://"))) {
   throw new Error("CineRoom app origins must use HTTPS");
 }
 mkdirSync("dist", { recursive: true });
 cpSync("public", "dist", { recursive: true });
-if (publicOrigins.length) {
-  const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
-  const matches = publicOrigins.map((origin) => `${origin}/*`);
-  manifest.host_permissions.push(...matches);
-  manifest.content_scripts[0].matches.push(...matches);
-  writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
-}
+const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
+const matches = publicOrigins.map((origin) => `${origin}/*`);
+manifest.host_permissions.push(...matches);
+manifest.content_scripts[0].matches.push(...matches);
+writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 
 const buildOptions = {
   entryPoints: {

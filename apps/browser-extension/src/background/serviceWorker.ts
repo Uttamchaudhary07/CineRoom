@@ -269,6 +269,15 @@ chrome.webNavigation.onReferenceFragmentUpdated.addListener(({ tabId, frameId, u
   if (frameId === 0) void trackEpisodeNavigation(tabId, url, false).catch(() => {});
 });
 
+chrome.runtime.onInstalled.addListener(() => {
+  // A static content script only runs on navigation. Reconnect tabs already open when the extension is updated.
+  const patterns = [...APP_ORIGINS].map((origin) => `${origin}/*`);
+  void chrome.tabs.query({ url: patterns }).then((tabs) => Promise.allSettled(tabs.map((tab) => {
+    if (tab.id === undefined || !tab.url || !APP_ORIGINS.has(new URL(tab.url).origin)) return;
+    return chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["cineroom-bridge.js"] });
+  }))).catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return false;
   const result = message.type === "IMPORT_SERIES" || message.type === "NAVIGATE_EPISODE"

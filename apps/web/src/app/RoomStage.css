@@ -40,8 +40,7 @@
   overflow-wrap: anywhere;
 }
 
-.room-stage__header-actions,
-.room-stage__transport-options {
+.room-stage__header-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -58,22 +57,30 @@
 }
 
 .room-stage__main {
+  --room-call-width: clamp(15rem, 22vw, 18.5rem);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 18.5rem);
-  align-items: start;
-  gap: clamp(1rem, 3vw, 2rem);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
   padding-block: clamp(1.25rem, 3vw, 2.5rem) 4rem;
+}
+
+.room-stage__modules {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--room-call-width);
+  overflow: hidden;
+  border: 1px solid var(--room-line);
+  border-radius: 1rem;
+  background: var(--room-panel);
 }
 
 .room-stage__watch {
   display: grid;
   min-width: 0;
+  width: calc(100% - var(--room-call-width));
   gap: 1rem;
 }
 
-.room-stage__media,
 .room-stage__source,
-.room-stage__people,
 .room-stage__episodes {
   border: 1px solid var(--room-line);
   border-radius: 1rem;
@@ -81,7 +88,15 @@
 }
 
 .room-stage__media {
+  min-width: 0;
   overflow: hidden;
+  background: #08080a;
+}
+
+.room-stage__people {
+  min-width: 0;
+  align-content: start;
+  border-inline-start: 1px solid var(--room-line);
 }
 
 .room-stage__frame,
@@ -113,6 +128,7 @@
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: 0;
 }
 
 .room-stage__empty {
@@ -140,7 +156,7 @@
   gap: 0.65rem;
 }
 
-.room-stage__movie-message svg {
+.room-stage__movie-message-icon {
   width: 1.75rem;
   height: 1.75rem;
   color: var(--room-accent);
@@ -155,13 +171,17 @@
   text-decoration: none;
 }
 
+.room-stage__loading-icon,
+.room-stage__spinner {
+  animation: room-stage-spin 800ms linear infinite;
+}
+
 .room-stage__spinner {
   width: 1.75rem;
   height: 1.75rem;
   border: 2px solid #ddd6fe45;
   border-top-color: var(--room-accent);
   border-radius: 50%;
-  animation: room-stage-spin 800ms linear infinite;
 }
 
 @keyframes room-stage-spin {
@@ -175,15 +195,10 @@
   font-size: 0.875rem;
 }
 
-.room-stage__transport {
-  display: flex;
+.room-stage__label {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.55rem 1rem;
-  min-width: 0;
-  padding: 0.75rem 1rem;
-  border-top: 1px solid var(--room-line);
+  gap: 0.375rem;
 }
 
 .room-stage__source,
@@ -227,7 +242,6 @@
 }
 
 .room-stage__button,
-.room-stage__transport select,
 .room-stage__source input,
 .room-stage__source select,
 .room-stage__episode-form input {
@@ -332,8 +346,10 @@
 .room-stage__camera-off {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
   color: var(--room-muted);
   font-size: 0.875rem;
 }
@@ -436,7 +452,27 @@
 .room-stage__movie-buttons {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.375rem;
+}
+
+.room-stage__player-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 2.25rem;
+  padding-inline: 0.4rem;
+  border: 1px solid var(--room-line);
+  border-radius: 0.5rem;
+  background: var(--room-control);
+  color: var(--room-text);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.room-stage__player-option select {
+  color: inherit;
+  cursor: pointer;
 }
 
 .room-stage__embedded-transport {
@@ -445,34 +481,21 @@
   border-top: 1px solid var(--room-line);
 }
 
-.room-stage__embedded-transport .room-stage__overlay-tooltip {
-  inset-inline-start: calc(3 * clamp(2.25rem, 3.2vw, 2.75rem) + 1.6rem);
-  top: 50%;
-  bottom: auto;
-  transform: translateY(-50%);
-}
-
-.room-stage__embedded-transport .room-stage__movie-fullscreen .room-stage__overlay-tooltip {
-  inset-inline: auto 3.75rem;
-}
-
 .room-stage__main[data-theater="true"] {
+  --room-call-width: clamp(8rem, 19vw, 17rem);
   position: fixed;
   z-index: 40;
   inset: 0;
   width: 100%;
   height: 100dvh;
   max-width: none;
-  grid-template-columns: minmax(0, 1fr) clamp(8rem, 19vw, 17rem);
   align-items: center;
-  gap: clamp(0.5rem, 1.5vw, 1rem);
   padding: clamp(0.5rem, 1.5vw, 1rem);
   background: #08080a;
   overflow: auto;
 }
 
-.room-stage__main[data-theater="true"] .room-stage__watch > :not(.room-stage__media),
-.room-stage__main[data-theater="true"] .room-stage__transport {
+.room-stage__main[data-theater="true"] .room-stage__watch {
   display: none;
 }
 
@@ -481,6 +504,7 @@
 }
 
 .room-stage__main[data-theater="true"] .room-stage__people {
+  grid-template-columns: minmax(0, 1fr);
   max-height: calc(100dvh - 2rem);
   overflow: auto;
   padding: clamp(0.5rem, 1.5vw, 1rem);
@@ -488,12 +512,17 @@
 
 @media (orientation: portrait) and (max-width: 680px) {
   .room-stage__main[data-theater="true"] {
-    grid-template-columns: minmax(0, 1fr);
     align-content: center;
+  }
+
+  .room-stage__main[data-theater="true"] .room-stage__modules {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .room-stage__main[data-theater="true"] .room-stage__people {
     max-height: min(32dvh, 18rem);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--room-line);
   }
 
   .room-stage__main[data-theater="true"] .room-stage__remote {
@@ -509,11 +538,11 @@
   margin-inline-start: auto;
 }
 
-.room-stage__movie-actions .room-stage__overlay-control {
+.room-stage__movie-buttons .room-stage__overlay-control {
   position: relative;
 }
 
-.room-stage__movie-actions .room-stage__overlay-tooltip {
+.room-stage__movie-buttons .room-stage__overlay-tooltip {
   inset-inline-start: 0;
   transform: none;
 }
@@ -544,6 +573,7 @@
     transition: none;
   }
 
+  .room-stage__loading-icon,
   .room-stage__spinner {
     animation: none;
   }
@@ -632,8 +662,17 @@
 }
 
 @media (max-width: 59rem) {
-  .room-stage__main {
+  .room-stage__main[data-theater="false"] .room-stage__modules {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room-stage__watch {
+    width: 100%;
+  }
+
+  .room-stage__main[data-theater="false"] .room-stage__people {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--room-line);
   }
 
   .room-stage__people {

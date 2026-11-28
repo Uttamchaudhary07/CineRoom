@@ -20,7 +20,7 @@ Run `psql -d DISPOSABLE_DATABASE -f tests/integration/invitations.sql` from the 
 4. Run `pnpm typecheck` and `pnpm build`. Use `pnpm --filter @cineroom/api run deploy --name WORKER_NAME --dry-run` to check the bundle, then deploy to the confirmed Worker.
 5. If the test uses the Browser Companion, rebuild it with `CINEROOM_APP_ORIGIN` set to the public HTTPS origin and reload the unpacked extension.
 
-To serve the Vite frontend on Vercel, set `VITE_ROOM_API_URL` to the Workers API URL and set `WEB_APP_ORIGINS` on the Worker to the exact frontend origins. Add the frontend URL to Supabase's redirect allowlist. For an extension build that works on both hosts, set `CINEROOM_APP_ORIGINS` to the comma-separated HTTPS origins.
+To serve the Vite frontend on Vercel, set `VITE_ROOM_API_URL` to the Workers API URL and set `WEB_APP_ORIGINS` on the Worker to the exact frontend origins. Add the frontend URL to Supabase's redirect allowlist. The extension build includes CineRoom’s Vercel and Workers origins. Set `CINEROOM_APP_ORIGINS` to a comma-separated list of additional HTTPS origins when using another frontend URL.
 
 Use two Google accounts. Create a room with the first account, then select **Invite** to generate and copy a link. Open the link with the second account, check the camera and microphone preview, and select **Join Room**. Verify that direct playback follows the host’s controls. Check that the microphone and camera are off by default. Turn on each media source and confirm the receiving account gets it. Leave the room to verify that capture and playback of call media stop.
 

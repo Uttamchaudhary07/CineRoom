@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
+import { AppIcon, IconButton } from "./AppIcon";
 
 const INVITE_STORAGE_KEY = "cineroom.invitation";
 const ROOM_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -24,7 +25,7 @@ interface GeneratedInvitation {
 }
 
 const inputStyle = "rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none focus-visible:border-violet-300";
-const buttonStyle = "cursor-pointer rounded-lg border border-zinc-700 px-3 py-2 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50";
+const buttonStyle = "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-2 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50";
 
 function invitationInUrl() {
   return new URLSearchParams(window.location.hash.slice(1)).get("invite");
@@ -225,13 +226,12 @@ export function RoomInvitations({ client, roomId, onNotice }: {
     <section aria-label="Invite guests" className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy} onClick={() => void (currentLink ? copyInvitation() : createInvitation())}
-          className="cursor-pointer rounded-lg bg-violet-300 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50">
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-violet-300 px-4 py-2 text-sm font-semibold text-zinc-950 transition hover:bg-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-300 disabled:cursor-not-allowed disabled:opacity-50">
+          <AppIcon name={currentLink ? "copy" : "link"} />
           {currentLink ? "Copy invite link" : "Create invite link"}
         </button>
-        <button type="button" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}
-          className="cursor-pointer rounded-md px-2 py-2 text-sm text-zinc-400 transition hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-violet-300">
-          Link settings
-        </button>
+        <IconButton icon="settings" label="Link settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}
+          className="grid size-9 cursor-pointer place-items-center rounded-md text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-violet-300" />
       </div>
 
       {currentLink && <input aria-label="Invitation link" readOnly className={`${inputStyle} w-full min-w-0`}
@@ -241,24 +241,24 @@ export function RoomInvitations({ client, roomId, onNotice }: {
         <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid gap-1.5 text-xs text-zinc-400">
-              Expires in (hours)
+              <span className="inline-flex items-center gap-1"><AppIcon name="timer" />Expires in (hours)</span>
               <input type="number" min={1} max={168} className={`${inputStyle} w-24`} value={hours}
                 onChange={(event) => setHours(event.currentTarget.valueAsNumber || 0)} />
             </label>
             <label className="grid gap-1.5 text-xs text-zinc-400">
-              Maximum uses
+              <span className="inline-flex items-center gap-1"><AppIcon name="people" />Maximum uses</span>
               <input type="number" min={1} max={10} className={`${inputStyle} w-24`} value={uses}
                 onChange={(event) => setUses(event.currentTarget.valueAsNumber || 0)} />
             </label>
             <button type="button" disabled={busy} className={buttonStyle} onClick={() => void createInvitation()}>
-              Create new link
+              <AppIcon name="plus" />Create new link
             </button>
           </div>
           {invitations.map((invitation) => (
             <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-2 text-xs text-zinc-400">
               <span>{invitation.uses}/{invitation.max_uses} uses · Expires {new Date(invitation.expires_at).toLocaleString()}</span>
               <button type="button" className={buttonStyle} disabled={busy} onClick={() => void revoke(invitation.id)}>
-                Revoke
+                <AppIcon name="revoke" />Revoke
               </button>
             </div>
           ))}

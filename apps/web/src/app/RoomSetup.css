@@ -56,6 +56,15 @@
 
 .room-setup__sign-out,
 .room-setup__back,
+.room-setup__invite-ready button,
+.room-setup__field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.room-setup__sign-out,
+.room-setup__back,
 .room-setup__invite-ready button {
   color: var(--setup-muted);
   font-size: 0.84rem;
@@ -63,7 +72,9 @@
 }
 
 .room-setup__sign-out {
-  padding: 0.62rem 0.92rem;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
   border: 1px solid var(--setup-line);
   border-radius: 0.68rem;
   background: #18152694;
@@ -356,6 +367,8 @@
 
 .room-setup__device {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
   min-width: 0;
   gap: 0.65rem;
   border: 1px solid var(--setup-line);
@@ -364,13 +377,7 @@
   padding: 0.76rem;
 }
 
-.room-setup__device-label {
-  display: flex;
-  align-items: center;
-  gap: 0.47rem;
-}
-
-.room-setup__device-label svg {
+.room-setup__field-label .app-icon {
   color: var(--setup-accent);
 }
 
@@ -380,8 +387,9 @@
 }
 
 .room-setup__device-toggle {
-  justify-self: start;
-  min-height: 2.4rem;
+  width: 2.45rem;
+  min-height: 2.45rem;
+  padding: 0;
   border-color: #ffffff22;
   background: #ffffff0a;
 }
@@ -407,6 +415,10 @@
 }
 
 @media (max-width: 26rem) {
+  .room-setup__device-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .room-setup__device {
     padding: 0.55rem;
   }
@@ -416,18 +428,9 @@
     font-size: 0.78rem;
   }
 
-  .room-setup__choices button,
-  .room-setup__device-toggle {
-    font-size: 0.79rem;
-  }
-
   .room-setup__choices button {
+    font-size: 0.79rem;
     gap: 0.35rem;
     padding-inline: 0.4rem;
-  }
-
-  .room-setup__device-toggle {
-    justify-self: stretch;
-    padding-inline: 0.3rem;
   }
 }

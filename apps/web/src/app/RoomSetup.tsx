@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import cinemaPreview from "../assets/cinema-preview.webp";
+import { AppIcon as Icon, IconButton } from "./AppIcon";
 import { invitationTokenFromLink } from "./RoomInvitations";
 import "./RoomSetup.css";
 
@@ -25,25 +26,6 @@ interface RoomSetupProps {
   onToggleMicrophone: () => void;
 }
 
-const glyphs = {
-  play: <path d="M9 5.5v13l10-6.5-10-6.5Z" />,
-  plus: <path d="M12 5v14M5 12h14" />,
-  link: <path d="M10 13.5 14 9.5M8 15.5l-1 1a3.54 3.54 0 0 1-5-5l4.5-4.5a3.54 3.54 0 0 1 5 0M12.5 17a3.54 3.54 0 0 0 5 0l4.5-4.5a3.54 3.54 0 0 0-5-5l-1 1" />,
-  arrow: <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" />,
-  camera: <><rect x="3" y="6" width="12" height="12" rx="2" /><path d="m15 10 6-3v10l-6-3" /></>,
-  cameraOff: <path d="M3 3l18 18M11 6h2a2 2 0 0 1 2 2v3m3-2.5 3-1.5v10m-6-1v.5a2 2 0 0 1-2 1.5H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1" />,
-  microphone: <><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3" /></>,
-};
-
-function Icon({ name }: { name: keyof typeof glyphs }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-      {glyphs[name]}
-    </svg>
-  );
-}
-
 function DeviceControl({ kind, label, devices, deviceId, onDeviceChange, active, toggleText, onToggle }: {
   kind: "videoinput" | "audioinput";
   label: string;
@@ -58,7 +40,7 @@ function DeviceControl({ kind, label, devices, deviceId, onDeviceChange, active,
   return (
     <div className="room-setup__device">
       <label className="room-setup__field">
-        <span className="room-setup__device-label"><Icon name={kind === "videoinput" ? "camera" : "microphone"} />{label}</span>
+        {label}
         <select value={deviceId} onChange={(event) => onDeviceChange(event.target.value)}>
           <option value="">System default</option>
           {deviceId && !inputs.some((device) => device.deviceId === deviceId) && (
@@ -69,9 +51,8 @@ function DeviceControl({ kind, label, devices, deviceId, onDeviceChange, active,
           ))}
         </select>
       </label>
-      <button type="button" onClick={onToggle} className="room-setup__device-toggle" data-active={active}>
-        {toggleText}
-      </button>
+      <IconButton icon={kind === "videoinput" ? (active ? "camera" : "cameraOff") : (active ? "mic" : "micOff")}
+        label={toggleText} className="room-setup__device-toggle" active={active} onClick={onToggle} />
     </div>
   );
 }
@@ -169,10 +150,10 @@ export function RoomSetup({
     <main className="room-setup">
       <header className="room-setup__header room-setup__shell">
         <div className="room-setup__wordmark">
-          <span className="room-setup__mark"><Icon name="play" /></span>
+          <span className="room-setup__mark"><Icon name="wordmarkPlay" /></span>
           CineRoom
         </div>
-        {onSignOut && <button type="button" className="room-setup__sign-out" onClick={onSignOut}>Sign out</button>}
+        {onSignOut && <IconButton icon="signOut" label="Sign out" className="room-setup__sign-out" onClick={onSignOut} />}
       </header>
 
       <div className="room-setup__layout room-setup__shell">
@@ -197,14 +178,14 @@ export function RoomSetup({
             <div className="room-setup__form-body">
               {!joining ? (
                 <label className="room-setup__field">
-                  Room name
+                  <span className="room-setup__field-label"><Icon name="film" /> Room name</span>
                   <input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)}
                     placeholder="Movie night" autoComplete="off" />
                 </label>
               ) : invitation === null ? (
                 <div className="room-setup__field">
                   <label className="room-setup__field">
-                    Invitation link
+                    <span className="room-setup__field-label"><Icon name="link" /> Invitation link</span>
                     <input type="url" required autoComplete="off" spellCheck={false} maxLength={2048}
                       placeholder="Paste the link your host sent you" value={inviteLink}
                       aria-invalid={!!linkError} aria-describedby={linkError ? linkErrorId : undefined}
@@ -220,18 +201,19 @@ export function RoomSetup({
                     onDismissInvitation();
                     setMode("join");
                     setInviteLink("");
-                  }}>Use another link</button>
+                  }}><Icon name="refresh" /> Use another link</button>
                 </div>
               )}
 
               <button type="submit" className="room-setup__submit"
                 disabled={busy || (joining ? invitation === null && !inviteLink.trim() : !name.trim())}>
                 {busy ? pendingAction : signInRequired ? signInAction : action}
-                <Icon name="arrow" />
+                <Icon name={busy ? "loader" : signInRequired ? "key" : "arrow"}
+                  className={busy ? "motion-safe:animate-spin" : undefined} />
               </button>
               {invitation !== null && (
                 <button type="button" className="room-setup__back" disabled={busy}
-                  onClick={() => switchMode("create")}>Create a room instead</button>
+                  onClick={() => switchMode("create")}><Icon name="back" /> Create a room instead</button>
               )}
             </div>
           </form>

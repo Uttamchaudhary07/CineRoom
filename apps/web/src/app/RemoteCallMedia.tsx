@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { IconButton } from "./AppIcon";
 import type { RemoteCallTrack } from "./roomCall";
 
 const labels = {
@@ -35,17 +36,12 @@ export function RemoteCallMedia({ track }: { track: RemoteCallTrack }) {
       <figcaption className="text-xs text-zinc-300">{caption}</figcaption>
       <audio ref={(node) => { media.current = node; }} autoPlay hidden
         onPlaying={() => setListening(true)} onPause={() => setListening(false)} />
-      <button className="room-stage__button room-stage__overlay-button" type="button" aria-label={action} title={action}
+      <IconButton className="room-stage__button room-stage__overlay-button"
+        icon={listening ? "volume" : "muted"} label={action}
         onClick={() => {
           if (listening) media.current?.pause();
           else void media.current?.play().catch(() => setListening(false));
-        }}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 9v6h4l5 4V5L7 9z" />
-          <path d={listening ? "M15 9a4.2 4.2 0 0 1 0 6m2.8-8.5a7.6 7.6 0 0 1 0 11" : "m16 10 5 5m0-5-5 5"} />
-        </svg>
-      </button>
+        }} />
     </figure>
   );
 }
