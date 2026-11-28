@@ -5,7 +5,6 @@ import type { RemoteCallTrack } from "./roomCall";
 const labels = {
   microphone: "Microphone",
   camera: "Camera",
-  screen: "Shared screen",
   "screen-audio": "Shared screen audio",
 };
 
@@ -19,14 +18,8 @@ export function RemoteCallMedia({ track }: { track: RemoteCallTrack }) {
     return () => { element.srcObject = null; };
   }, [track.stream]);
 
+  if (track.trackName === "screen") return null;
   const caption = `${track.displayName} · ${labels[track.trackName]}`;
-  if (track.trackName === "screen") {
-    return (
-      <div className="room-stage__player room-stage__screen-preview">
-        <video ref={(node) => { media.current = node; }} aria-label={caption} autoPlay muted playsInline />
-      </div>
-    );
-  }
   if (track.trackName === "camera") {
     return (
       <figure className="space-y-1">

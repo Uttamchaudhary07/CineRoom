@@ -32,6 +32,7 @@ interface StagePlayback {
   error: string | null;
   needsGesture: boolean;
   rate: number;
+  youTubeProgress: { time: number; duration: number } | null;
   playerRef: RefObject<HTMLDivElement>;
   canFollowExternal: boolean;
   onFollowExternal: () => void;
@@ -58,7 +59,6 @@ interface StageCall {
   cameraActive: boolean;
   cameraInfo?: string;
   cameraRef: RefObject<HTMLVideoElement>;
-  screenShareRef: RefObject<HTMLDivElement>;
   screenSharing: boolean;
   remoteTracks: RemoteCallTrack[];
   onToggleMic: () => void;
@@ -67,7 +67,7 @@ interface StageCall {
 }
 
 interface StagePresentation {
-  local: boolean;
+  stream?: MediaStream;
   label: string;
   remoteScreen?: RemoteCallTrack;
 }
@@ -201,6 +201,47 @@ function Episodes({ series, currentId, ended, canChange }: {
 }
 
 
+function formatVideoTime(seconds: number) {
+  const total = Math.floor(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function YouTubeTimeline({ time, duration, disabled, onSeek }: {
+  time: number;
+  duration: number;
+  disabled: boolean;
+  onSeek: (position: number) => void;
+}) {
+  const dragging = useRef(false);
+  const [preview, setPreview] = useState<number | null>(null);
+  const position = Math.min(preview ?? time, duration);
+  return (
+    <div className="room-stage__youtube-timeline">
+      <span aria-hidden="true">{formatVideoTime(position)}</span>
+      <input className="room-stage__movie-progress" type="range" min={0} max={duration} step={0.1}
+        aria-label="Video position" aria-valuetext={`${formatVideoTime(position)} of ${formatVideoTime(duration)}`}
+        value={position} disabled={disabled}
+        onPointerDown={(event) => {
+          dragging.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerUp={(event) => {
+          if (!dragging.current) return;
+          dragging.current = false;
+          onSeek(event.currentTarget.valueAsNumber);
+          setPreview(null);
+        }}
+        onPointerCancel={() => { dragging.current = false; setPreview(null); }}
+        onChange={(event) => {
+          const next = event.currentTarget.valueAsNumber;
+          if (dragging.current) setPreview(next);
+          else onSeek(next);
+        }} />
+      <span aria-hidden="true">{formatVideoTime(duration)}</span>
+    </div>
+  );
+}
+
 const CONTROL_IDLE_MS = 5000;
 
 function OverlayButton({ icon, action, highlighted, disabled, onClick }: {
@@ -237,10 +278,9 @@ function useTimedControls(active = true) {
   };
 }
 
-function MovieFrame({ playback, source, screenShareRef, presentation, connected, roomPending, isHost, fullscreen, onFullscreen }: {
+function MovieFrame({ playback, source, presentation, connected, roomPending, isHost, fullscreen, onFullscreen }: {
   playback: StagePlayback;
   source: StageSource;
-  screenShareRef: StageCall["screenShareRef"];
   presentation: StagePresentation | null;
   connected: boolean;
   roomPending: boolean;
@@ -277,7 +317,10 @@ function MovieFrame({ playback, source, screenShareRef, presentation, connected,
 
   const playing = state?.status === "playing" && !playback.needsGesture;
   const seek = (offset: number) => {
-    if (state) playback.onCommand({ type: "SEEK", position: Math.max(0, computeExpectedPosition(state, playback.now()) + offset) });
+    if (!state) return;
+    const duration = isDirect ? media.duration : playback.youTubeProgress?.duration;
+    const target = Math.max(0, computeExpectedPosition(state, playback.now()) + offset);
+    playback.onCommand({ type: "SEEK", position: duration ? Math.min(target, duration) : target });
   };
   const transport = <>
     <OverlayButton icon="skipBack" action="Back 10 seconds" disabled={!connected} onClick={() => seek(-10)} />
@@ -299,12 +342,17 @@ function MovieFrame({ playback, source, screenShareRef, presentation, connected,
   return (
     <>
       <div className="room-stage__frame" data-youtube={!presentation && isYouTube && !playback.error} {...controls.activity}>
-        <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={!presentation && loading} />
-        <div className="room-stage__player room-stage__screen-preview" ref={screenShareRef}
-          data-visible={!!presentation?.local} role="group" aria-label="Local screen preview" />
+        {!presentation && <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={loading} />}
         {presentation ? (
           <>
-            {presentation.remoteScreen && <RemoteCallMedia track={presentation.remoteScreen} />}
+            {presentation.stream && (
+              <div className="room-stage__player room-stage__screen-preview">
+                <video aria-label={presentation.label} autoPlay muted playsInline disablePictureInPicture
+                  ref={(video) => {
+                    if (video && video.srcObject !== presentation.stream) video.srcObject = presentation.stream ?? null;
+                  }} />
+              </div>
+            )}
             <div className="room-stage__presentation-controls" role="group" aria-label="Screen share controls">
               <span className="room-stage__label" role="status"><Icon name="share" />{presentation.label}</span>
               <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>
@@ -388,6 +436,10 @@ function MovieFrame({ playback, source, screenShareRef, presentation, connected,
       </div>
       {!isDirect && showPlayer && (
         <div className="room-stage__movie-buttons room-stage__embedded-transport" role="group" aria-label="Movie controls">
+          {isYouTube && playback.youTubeProgress && (
+            <YouTubeTimeline key={state?.sourceId} {...playback.youTubeProgress} disabled={!connected || !isHost}
+              onSeek={(position) => playback.onCommand({ type: "SEEK", position })} />
+          )}
           {transport}
           {speed}
           {isYouTube && <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>}
@@ -507,7 +559,7 @@ export function RoomStage({
       <main className="room-stage__main" ref={theaterRef} data-theater={fullscreen || expanded}>
         <div className="room-stage__modules">
           <section aria-label="Room video" className="room-stage__media">
-            <MovieFrame playback={playback} source={source} screenShareRef={call.screenShareRef} presentation={presentation}
+            <MovieFrame playback={playback} source={source} presentation={presentation}
               connected={connected} roomPending={pending} isHost={isHost}
               fullscreen={fullscreen || expanded} onFullscreen={() => void toggleFullscreen()} />
           </section>

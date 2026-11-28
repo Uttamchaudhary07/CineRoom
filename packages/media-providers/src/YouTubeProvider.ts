@@ -7,6 +7,7 @@ interface YTPlayerInstance {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   setPlaybackRate(suggestedRate: number): void;
   getCurrentTime(): number;
+  getDuration(): number;
   getPlaybackRate(): number;
   getPlayerState(): number;
   destroy(): void;
@@ -119,6 +120,7 @@ export class YouTubeProvider implements MediaProvider {
   private callbacks: MediaProviderCallbacks = {};
   private videoId = "";
   private readyPromise: Promise<void> | null = null;
+  private finishReady: (() => void) | null = null;
 
   async canHandle(input: MediaInput): Promise<boolean> {
     return extractYouTubeVideoId(input.url) !== null;
@@ -143,24 +145,27 @@ export class YouTubeProvider implements MediaProvider {
     this.container.innerHTML = "";
     const iframe = document.createElement("iframe");
     iframe.title = "YouTube video player";
-    iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-    iframe.allowFullscreen = true;
+    iframe.allow = "autoplay; encrypted-media; picture-in-picture 'none'";
     iframe.referrerPolicy = "strict-origin-when-cross-origin";
     const embed = new URL(`https://www.youtube.com/embed/${encodeURIComponent(id)}`);
     embed.search = new URLSearchParams({
-      enablejsapi: "1", origin: window.location.origin, playsinline: "1", rel: "0",
+      enablejsapi: "1", origin: window.location.origin, playsinline: "1", rel: "0", fs: "0",
     }).toString();
     iframe.src = embed.href;
     this.container.appendChild(iframe);
 
     this.readyPromise = new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new Error("YouTube took too long to load. Try again.")), 12000);
+      const settle = (error?: Error) => {
+        window.clearTimeout(timer);
+        this.finishReady = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      const timer = window.setTimeout(() => settle(new Error("YouTube took too long to load. Try again.")), 12000);
+      this.finishReady = settle;
       this.player = new YT.Player(iframe, {
         events: {
-          onReady: () => {
-            window.clearTimeout(timer);
-            resolve();
-          },
+          onReady: () => settle(),
           onAutoplayBlocked: () => this.callbacks.onAutoplayBlocked?.(),
           onStateChange: (event) => {
             const status = this.mapYTState(event.data);
@@ -176,10 +181,9 @@ export class YouTubeProvider implements MediaProvider {
             }
           },
           onError: (event) => {
-            window.clearTimeout(timer);
             const err = youtubePlaybackError(event.data);
             this.callbacks.onError?.(err);
-            reject(err);
+            settle(err);
           },
         },
       });
@@ -235,11 +239,13 @@ export class YouTubeProvider implements MediaProvider {
         version: 0,
       };
     }
+    const duration = this.player.getDuration();
     return {
       sourceId: this.videoId || null,
       sourceType: "youtube",
       status: this.mapYTState(this.player.getPlayerState()),
       positionSeconds: this.player.getCurrentTime(),
+      durationSeconds: Number.isFinite(duration) && duration > 0 ? duration : undefined,
       playbackRate: this.player.getPlaybackRate(),
       serverTimestamp: Date.now(),
       version: 0,
@@ -247,6 +253,7 @@ export class YouTubeProvider implements MediaProvider {
   }
 
   async dispose(): Promise<void> {
+    this.finishReady?.();
     try {
       this.player?.destroy();
     } catch {

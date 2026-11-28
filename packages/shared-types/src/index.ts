@@ -20,6 +20,7 @@ export interface PlaybackState {
   sourceType: MediaSourceType;
   status: PlaybackStatus;
   positionSeconds: number;
+  durationSeconds?: number;
   playbackRate: number;
   serverTimestamp: number; // Unix ms when this state was recorded
   version: number;         // Monotonic version; reject stale updates

@@ -525,6 +525,25 @@
   border-top: 1px solid var(--room-line);
 }
 
+.room-stage__youtube-timeline {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--room-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-stage__youtube-timeline input {
+  flex: 1;
+  touch-action: pan-y;
+}
+
+.room-stage__movie-progress:disabled {
+  cursor: default;
+}
+
 .room-stage__main[data-theater="true"] {
   --room-call-width: clamp(8rem, 19vw, 17rem);
   position: fixed;

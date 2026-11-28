@@ -81,6 +81,7 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [quality, setQuality] = useState<VideoQualityPreset>(DEFAULT_PLAYBACK_QUALITY);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [playbackState, setPlaybackState] = useState<PlaybackState | null>(null);
+  const [youTubeProgress, setYouTubeProgress] = useState<{ sourceId: string; time: number; duration: number } | null>(null);
   const [series, setSeries] = useState<SeriesDraft | null>(null);
   const [seriesImport, setSeriesImport] = useState<SeriesImportRequest | null>(null);
   const [seriesImportStatus, setSeriesImportStatus] = useState("");
@@ -105,7 +106,6 @@ export function App({ accessToken, signIn, signOut, client }: {
 
   // Provider refs
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
-  const screenShareContainerRef = useRef<HTMLDivElement | null>(null);
   const providerRef = useRef<MediaProvider | null>(null);
   const screenProviderRef = useRef<ScreenShareProvider | null>(null);
   const suppressLocalEventsRef = useRef(false);
@@ -173,6 +173,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     setPlaybackState(state);
     if (wasPlaying && state.status !== "playing") markPlaybackBlocked(false);
 
+    let previousYouTubeSample: { position: number; at: number } | undefined;
     const applyState = async () => {
       if (wsRef.current !== ws || roomPlaybackRef.current !== state) return;
       if (state.sourceType === "external" && seriesImportRef.current) return;
@@ -216,7 +217,11 @@ export function App({ accessToken, signIn, signOut, client }: {
           navigationRef.current = state.sourceId;
         }
         const local = await provider.getState();
-        if (wsRef.current !== ws || roomPlaybackRef.current !== state) return;
+        if (wsRef.current !== ws || roomPlaybackRef.current !== state ||
+          providerRef.current !== provider) return;
+        if (state.sourceType === "youtube" && local.durationSeconds) {
+          setYouTubeProgress({ sourceId: state.sourceId, time: local.positionSeconds, duration: local.durationSeconds });
+        }
         if (state.sourceType === "external" && (local.status === "idle" || local.sourceId !== state.sourceId)) return;
         if (state.episodeId && state.status === "buffering") {
           if (roleRef.current === "admin") sendWs({ type: "EPISODE_READY", episodeId: state.episodeId });
@@ -232,6 +237,21 @@ export function App({ accessToken, signIn, signOut, client }: {
           ping && localClock() - ping.sentAt < 650) return;
         const now = serverNow();
         const drift = evaluateDrift(local.positionSeconds, state, now);
+        const hostYouTube = state.sourceType === "youtube" && roleRef.current === "admin";
+        if (hostYouTube && local.status === state.status && (state.status === "playing" || state.status === "paused")) {
+          // The YouTube iframe has no seek event. Identify jumps too large to be normal playback.
+          const previous = previousYouTubeSample;
+          previousYouTubeSample = { position: local.positionSeconds, at: now };
+          if (!seek && previous && Math.abs(local.positionSeconds - drift.targetPosition) > 2) {
+            const advance = local.positionSeconds - previous.position;
+            const elapsed = state.status === "playing" ? Math.max(0, now - previous.at) / 1000 * state.playbackRate : 0;
+            if (advance < -2 || advance > elapsed + 2) {
+              previousYouTubeSample = undefined;
+              sendPlaybackCommand({ type: "SEEK", position: local.positionSeconds });
+              return;
+            }
+          }
+        }
         const targetRate = seek || !playbackReadyRef.current || state.sourceType === "youtube"
           ? state.playbackRate
           : drift.suggestedRate ?? state.playbackRate;
@@ -241,7 +261,11 @@ export function App({ accessToken, signIn, signOut, client }: {
         setPlaybackRate(state.playbackRate);
         if (seek || !playbackReadyRef.current || drift.action === "seek" ||
           (state.sourceType === "youtube" && Math.abs(local.positionSeconds - drift.targetPosition) >= 0.33)) {
-          if (seek || Math.abs(local.positionSeconds - drift.targetPosition) > 0.1) await provider.seek(drift.targetPosition);
+          const distance = Math.abs(local.positionSeconds - drift.targetPosition);
+          if (seek || distance > 2) previousYouTubeSample = undefined;
+          if (seek || distance > 0.1) {
+            await provider.seek(Math.min(drift.targetPosition, local.durationSeconds ?? Infinity));
+          }
         }
         playbackReadyRef.current = true;
         seek = false;
@@ -462,7 +486,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     if (!container) return;
     const socket = wsRef.current;
     await providerRef.current?.dispose();
-    if (wsRef.current !== socket) return;
+    if (wsRef.current !== socket || playerContainerRef.current !== container) return;
     activeSourceRef.current = { type, url };
     playbackReadyRef.current = false;
     setSourceReady(false);
@@ -619,14 +643,14 @@ export function App({ accessToken, signIn, signOut, client }: {
     setPresentation(null);
     microphone.stop();
     camera.stop();
-    void screenProviderRef.current?.dispose();
+    screenProviderRef.current?.dispose();
     screenProviderRef.current = null;
     setIsScreenSharing(false);
   };
 
   const toggleScreenShare = async () => {
     if (isScreenSharing) {
-      await screenProviderRef.current?.dispose();
+      screenProviderRef.current?.dispose();
       screenProviderRef.current = null;
       setIsScreenSharing(false);
       sendWs({
@@ -638,26 +662,24 @@ export function App({ accessToken, signIn, signOut, client }: {
       return;
     }
 
-    if (!screenShareContainerRef.current || screenProviderRef.current) return;
+    if (screenProviderRef.current) return;
     const generation = mediaGenerationRef.current;
     const provider = new ScreenShareProvider();
     screenProviderRef.current = provider;
     try {
-      await provider.initialize({ url: "screen", type: "screenshare" }, screenShareContainerRef.current, {
-        onEnded: () => {
-          if (screenProviderRef.current !== provider) return;
-          screenProviderRef.current = null;
-          setIsScreenSharing(false);
-          sendWs({
-            type: "PRESENTATION_UPDATE",
-            presentation: { isPresenting: false, presenterId: null, streamId: null },
-          });
-          refreshCallPublication();
-          notify("Screen sharing stopped.");
-        },
+      const stream = await provider.start(() => {
+        if (screenProviderRef.current !== provider) return;
+        screenProviderRef.current = null;
+        setIsScreenSharing(false);
+        sendWs({
+          type: "PRESENTATION_UPDATE",
+          presentation: { isPresenting: false, presenterId: null, streamId: null },
+        });
+        refreshCallPublication();
+        notify("Screen sharing stopped.");
       });
-      if (generation !== mediaGenerationRef.current) {
-        await provider.dispose();
+      if (!stream || generation !== mediaGenerationRef.current) {
+        provider.dispose();
         return;
       }
       setIsScreenSharing(true);
@@ -665,14 +687,14 @@ export function App({ accessToken, signIn, signOut, client }: {
         type: "PRESENTATION_UPDATE",
         presentation: {
           isPresenting: true,
-          presenterId: displayName,
-          streamId: provider.getMediaStream()?.id ?? null,
+          presenterId: null,
+          streamId: stream.id,
         },
       });
       refreshCallPublication();
       notify("Screen sharing started.", "success");
     } catch (err) {
-      await provider.dispose();
+      provider.dispose();
       if (screenProviderRef.current === provider) screenProviderRef.current = null;
       if (!(err instanceof DOMException && err.name === "NotAllowedError")) {
         notify(err instanceof Error ? err.message : "Could not share your screen.", "error");
@@ -810,6 +832,13 @@ export function App({ accessToken, signIn, signOut, client }: {
   }, [camera.stream, microphone.stream]);
 
   useEffect(() => {
+    const provider = providerRef.current;
+    if (showingPresentation && provider && provider.type !== "external") {
+      providerRef.current = null;
+      activeSourceRef.current = null;
+      setSourceReady(false);
+      void provider.dispose();
+    }
     periodicSyncRef.current?.();
   }, [showingPresentation]);
 
@@ -896,6 +925,8 @@ export function App({ accessToken, signIn, signOut, client }: {
             error: videoError,
             needsGesture: needsPlaybackGesture,
             rate: playbackRate,
+            youTubeProgress: playbackState?.sourceType === "youtube" && youTubeProgress?.sourceId === playbackState.sourceId
+              ? youTubeProgress : null,
             playerRef: playerContainerRef,
             canFollowExternal: connected && playbackState?.sourceType === "external" && !followingExternal,
             onFollowExternal: () => {
@@ -928,7 +959,6 @@ export function App({ accessToken, signIn, signOut, client }: {
             cameraActive: !!camera.stream,
             cameraInfo,
             cameraRef: cameraVideoRef,
-            screenShareRef: screenShareContainerRef,
             screenSharing: isScreenSharing,
             remoteTracks,
             onToggleMic: microphone.toggle,
@@ -936,7 +966,7 @@ export function App({ accessToken, signIn, signOut, client }: {
             onToggleScreenShare: () => void toggleScreenShare(),
           }}
           presentation={showingPresentation ? {
-            local: presentingLocally,
+            stream: presentingLocally ? screenProviderRef.current?.getMediaStream() ?? undefined : remoteScreen?.stream,
             label: presentingLocally ? "Your screen share" : remoteScreen
               ? `${remoteScreen.displayName}’s screen`
               : presenterName ? `Connecting to ${presenterName}’s shared screen…` : "Connecting to the shared screen…",
