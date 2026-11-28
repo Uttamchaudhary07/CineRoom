@@ -717,10 +717,6 @@
   max-height: calc(100dvh - 5rem);
 }
 
-.room-stage__main[data-theater="true"] .room-stage__frame[data-source-editor="true"] .room-stage__picture {
-  min-height: 9rem;
-}
-
 .room-stage__main[data-theater="true"] .room-stage__people {
   grid-template-columns: minmax(0, 1fr);
   max-height: calc(100dvh - 2rem);

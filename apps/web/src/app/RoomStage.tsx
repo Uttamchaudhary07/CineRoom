@@ -342,7 +342,7 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   const silent = media.muted || media.volume === 0;
   const loading = !playback.error && !!state?.sourceId && !playback.canFollowExternal &&
     state.sourceType !== "external" && (!playback.ready || (isDirect && playback.buffering && !playback.needsGesture));
-  const showSourceEditor = isHost && connected && !presentation && !!state?.sourceId &&
+  const showSourceEditor = isHost && connected && !fullscreen && !presentation && !!state?.sourceId &&
     (state.status === "paused" || state.status === "ended" || state.status === "idle" || !!playback.error);
   const placeholder = roomPending ? "Getting the room ready…"
     : playback.canFollowExternal || state?.sourceType === "external" ? "This room is watching on an attached browser tab."
