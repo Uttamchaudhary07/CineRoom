@@ -47,7 +47,7 @@ async function showPendingEpisodeSite() {
   if (await chrome.permissions.contains(sitePermission(url))) return;
 
   const description = document.createElement("p");
-  description.textContent = "Allow the episode site to continue with the room.";
+  description.textContent = "Allow this site to continue with the room.";
   episodeSite.append(description, grantSiteButton(url, async () => {
     const pending = await chrome.storage.session.get("pendingEpisodeSite");
     if (pending.pendingEpisodeSite === pendingEpisodeSite) await chrome.storage.session.remove("pendingEpisodeSite");

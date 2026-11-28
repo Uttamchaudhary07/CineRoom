@@ -68,6 +68,11 @@ export type ServerToClientMessage =
 
 export const EXTENSION_BRIDGE_CHANNEL = "CINEROOM_EXTENSION_BRIDGE";
 
+export type CompanionSeriesImport =
+  | { status: "loading" }
+  | { status: "permission-required"; host: string }
+  | { status: "ready"; url: string; episodes: Episode[] };
+
 export type ExtensionBridgeRequest =
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "PING_EXTENSION" }
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "GET_ACTIVE_PLAYER_STATE" }
@@ -76,6 +81,7 @@ export type ExtensionBridgeRequest =
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "EXT_SEEK"; positionSeconds: number }
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "EXT_SET_RATE"; rate: number }
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "DISCOVER_EPISODES"; url?: string }
+  | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "IMPORT_SERIES"; url: string }
   | { channel: typeof EXTENSION_BRIDGE_CHANNEL; requestId: string; type: "NAVIGATE_EPISODE"; url: string; seriesEpisode?: boolean };
 
 export type ExtensionBridgeResponse =

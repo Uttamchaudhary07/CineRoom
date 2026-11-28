@@ -6,12 +6,14 @@ import {
 import { RoomSetup, type RoomEntry } from "./RoomSetup.tsx";
 import { RoomStage } from "./RoomStage.tsx";
 import { RoomNotifications, useRoomNotifications } from "./RoomNotifications.tsx";
+import { roomApiUrl } from "./roomApi";
 import { describeRoomConnectionError, readActiveRoom, readRoomName, rememberRoomName, retainActiveRoom } from "./roomSession";
 import { useInputMedia } from "./useInputMedia";
 import { RoomCall, type RemoteCallTrack } from "./roomCall";
 import { useEffect, useRef, useState } from "react";
 import {
   type ClientToServerMessage,
+  type CompanionSeriesImport,
   type ServerToClientMessage,
 } from "@cineroom/event-protocol";
 import {
@@ -37,6 +39,8 @@ import {
 } from "@cineroom/shared-types";
 
 type VideoSource = "html5" | "youtube" | "external";
+type SeriesDraft = { url: string; episodes: Episode[] };
+type SeriesImportRequest = { url: string; socket: WebSocket };
 
 function isVideoSource(type: MediaSourceType): type is VideoSource {
   return type === "html5" || type === "youtube" || type === "external";
@@ -76,7 +80,10 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [quality, setQuality] = useState<VideoQualityPreset>(DEFAULT_PLAYBACK_QUALITY);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [playbackState, setPlaybackState] = useState<PlaybackState | null>(null);
-  const [series, setSeries] = useState<{ url: string; episodes: Episode[] } | null>(null);
+  const [series, setSeries] = useState<SeriesDraft | null>(null);
+  const [seriesImport, setSeriesImport] = useState<SeriesImportRequest | null>(null);
+  const [seriesImportStatus, setSeriesImportStatus] = useState("");
+  const seriesImportRef = useRef<SeriesImportRequest | null>(null);
   const [roomSeries, setRoomSeries] = useState<SeriesSession | null>(null);
   const [roomRole, setRoomRole] = useState<RoomRole | null>(null);
   const [episodeUrl, setEpisodeUrl] = useState("");
@@ -127,6 +134,12 @@ export function App({ accessToken, signIn, signOut, client }: {
     if (wsRef.current?.readyState === WebSocket.OPEN) sendWs({ type: "PLAYBACK_COMMAND", command });
   };
 
+  const cancelSeriesImport = () => {
+    seriesImportRef.current = null;
+    setSeriesImport(null);
+    setSeriesImportStatus("");
+  };
+
   const pingRoomClock = () => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return;
     const sentAt = localClock();
@@ -150,6 +163,7 @@ export function App({ accessToken, signIn, signOut, client }: {
 
     const applyState = async () => {
       if (wsRef.current !== ws || roomPlaybackRef.current !== state) return;
+      if (state.sourceType === "external" && seriesImportRef.current) return;
       if (!state.sourceId || !isVideoSource(state.sourceType)) {
         await providerRef.current?.dispose();
         providerRef.current = null;
@@ -246,8 +260,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     if (wsRef.current) return;
     setConnectionStatus("connecting");
 
-    const endpoint = new URL(`/api/v1/rooms/${encodeURIComponent(nextRoom.id)}/ws`,
-      accessToken ? window.location.origin : "http://localhost:8787");
+    const endpoint = roomApiUrl(`/api/v1/rooms/${encodeURIComponent(nextRoom.id)}/ws`, !accessToken);
     endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
     if (!accessToken) endpoint.searchParams.set("displayName", displayName);
 
@@ -271,6 +284,7 @@ export function App({ accessToken, signIn, signOut, client }: {
       window.clearTimeout(socketTimer.current);
       wsRef.current = null;
       ws.close();
+      cancelSeriesImport();
       setConnectionStatus("disconnected");
       periodicSyncRef.current = null;
       roomPlaybackRef.current = null;
@@ -393,6 +407,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     const socket = wsRef.current;
     wsRef.current = null;
     socket?.close();
+    cancelSeriesImport();
     stopCallMedia();
     periodicSyncRef.current = null;
     roomPlaybackRef.current = null;
@@ -518,6 +533,18 @@ export function App({ accessToken, signIn, signOut, client }: {
     const socket = wsRef.current;
     if (socket?.readyState !== WebSocket.OPEN || roomRole !== "admin" || !isVideoSource(sourceType)) return;
     try {
+      if (sourceType === "external" && mediaUrl.trim()) {
+        if (seriesImportRef.current) return;
+        const url = URL.canParse(mediaUrl.trim()) ? new URL(mediaUrl.trim()) : null;
+        if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+          throw new Error("Enter an HTTP or HTTPS series page.");
+        }
+        const request = { url: url.href, socket };
+        seriesImportRef.current = request;
+        setSeriesImport(request);
+        setSeriesImportStatus("Opening the series page…");
+        return;
+      }
       const player = sourceType === "external"
         ? await sendBridgeRequest({ type: "GET_ACTIVE_PLAYER_STATE" }) as PlaybackState
         : null;
@@ -635,10 +662,7 @@ export function App({ accessToken, signIn, signOut, client }: {
   const discoverEpisodesViaExtension = async (automatic = false) => {
     const socket = wsRef.current;
     try {
-      const discovered = await sendBridgeRequest({ type: "DISCOVER_EPISODES" }) as {
-        url: string;
-        episodes: Episode[];
-      };
+      const discovered = await sendBridgeRequest({ type: "DISCOVER_EPISODES" }) as SeriesDraft;
       if (socket !== wsRef.current || (automatic && discovered.episodes.length < 2)) return false;
       setSeries(discovered);
       if (!automatic) {
@@ -672,20 +696,16 @@ export function App({ accessToken, signIn, signOut, client }: {
     }
   };
 
-  const selectEpisode = (episode: Episode) => {
-    if (wsRef.current?.readyState !== WebSocket.OPEN) {
-      notify("Reconnect to the room before choosing an episode.", "error");
-      return;
-    }
+  const startEpisode = (episode: Episode, draft: SeriesDraft | null) => {
     externalEnabledRef.current = wsRef.current;
     setFollowingExternal(true);
     navigationRef.current = null;
-    if (series) {
+    if (draft) {
       sendWs({
         type: "SET_SERIES",
-        seriesUrl: series.url,
+        seriesUrl: draft.url,
         provider: "external",
-        episodes: series.episodes,
+        episodes: draft.episodes,
         currentEpisodeId: episode.id,
       });
       setSeries(null);
@@ -693,6 +713,58 @@ export function App({ accessToken, signIn, signOut, client }: {
       sendPlaybackCommand({ type: "NEXT_EPISODE", episodeId: episode.id });
     }
   };
+
+  const selectEpisode = (episode: Episode) => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) {
+      notify("Reconnect to the room before choosing an episode.", "error");
+      return;
+    }
+    cancelSeriesImport();
+    startEpisode(episode, series);
+  };
+
+  useEffect(() => {
+    if (!seriesImport) return;
+    let timer: number;
+    let loadingSince: number | undefined;
+    let active = true;
+    const isCurrent = () => active && seriesImportRef.current === seriesImport &&
+      wsRef.current === seriesImport.socket && seriesImport.socket.readyState === WebSocket.OPEN;
+
+    const importAndStart = async () => {
+      if (!isCurrent()) return;
+      try {
+        const result = await sendBridgeRequest({ type: "IMPORT_SERIES", url: seriesImport.url }) as CompanionSeriesImport;
+        if (!isCurrent()) return;
+        if (result.status === "ready") {
+          const first = result.episodes[0];
+          if (!first) throw new Error("Browser Companion found no episode links on that page.");
+          cancelSeriesImport();
+          periodicSyncRef.current = null;
+          startEpisode(first, result);
+          return;
+        }
+        if (result.status === "permission-required") {
+          loadingSince = undefined;
+          setSeriesImportStatus(`Open Browser Companion and allow ${result.host}. CineRoom will continue automatically.`);
+        } else {
+          loadingSince ??= Date.now();
+          if (Date.now() - loadingSince > 25000) throw new Error("The series page took too long to load.");
+          setSeriesImportStatus("Reading the episode list…");
+        }
+        timer = window.setTimeout(() => void importAndStart(), 900);
+      } catch (error) {
+        if (!isCurrent()) return;
+        cancelSeriesImport();
+        notify(error instanceof Error ? error.message : "Could not start this series.", "error");
+      }
+    };
+    void importAndStart();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [seriesImport]);
 
   const refreshCallRef = useRef(refreshCallPublication);
   refreshCallRef.current = refreshCallPublication;
@@ -769,8 +841,9 @@ export function App({ accessToken, signIn, signOut, client }: {
             type: sourceType,
             url: mediaUrl,
             quality,
-            onTypeChange: (type) => { setSourceType(type); setMediaUrl(""); },
-            onUrlChange: setMediaUrl,
+            seriesImportStatus,
+            onTypeChange: (type) => { cancelSeriesImport(); setSourceType(type); setMediaUrl(""); },
+            onUrlChange: (url) => { if (seriesImportRef.current) cancelSeriesImport(); setMediaUrl(url); },
             onQualityChange: (next) => {
               setQuality(next);
               void providerRef.current?.setPreferredQuality?.(next);
@@ -791,7 +864,7 @@ export function App({ accessToken, signIn, signOut, client }: {
               externalEnabledRef.current = wsRef.current;
               setFollowingExternal(true);
               periodicSyncRef.current?.();
-              notify("Now following the attached tab.");
+              notify(playbackState?.episodeId ? "Browser Companion is opening the room’s episode." : "Now following the attached tab.");
             },
             onCommand: sendPlaybackCommand,
             onPlay: () => void playRoomVideo(),

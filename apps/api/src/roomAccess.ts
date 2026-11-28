@@ -17,9 +17,11 @@ export function isLocalWorkbench(url: URL, env: Env): boolean {
   return env.LOCAL_WORKBENCH === "true" && LOCAL_HOSTNAMES.has(url.hostname);
 }
 
-export function roomOriginAllowed(request: Request, url: URL, local: boolean): boolean {
+export function roomOriginAllowed(request: Request, url: URL, local: boolean, webOrigins?: string): boolean {
   const origin = request.headers.get("Origin");
-  return local ? !origin || LOCAL_ORIGINS.has(origin) : origin === null || origin === url.origin;
+  if (origin === null) return true;
+  if (local) return LOCAL_ORIGINS.has(origin);
+  return origin === url.origin || !!webOrigins?.split(",").some((allowed) => allowed.trim() === origin);
 }
 
 export async function getRoomAccess(request: Request, env: Env, roomId: string): Promise<RoomAccess | Response> {

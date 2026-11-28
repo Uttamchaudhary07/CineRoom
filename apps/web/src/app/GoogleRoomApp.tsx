@@ -2,6 +2,7 @@ import { createClient, type Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { App } from "./App.tsx";
 import { rememberInvitation } from "./RoomInvitations.tsx";
+import { roomApiUrl } from "./roomApi";
 
 interface AuthConfiguration {
   mode: "google";
@@ -18,7 +19,7 @@ export function GoogleRoomApp() {
     const controller = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/v1/config", { signal: controller.signal });
+        const response = await fetch(roomApiUrl("/api/v1/config"), { signal: controller.signal });
         if (!response.ok) throw new Error("Google sign-in is currently unavailable.");
         const config = await response.json() as AuthConfiguration;
         if (config.mode !== "google") throw new Error("Google sign-in is currently unavailable.");

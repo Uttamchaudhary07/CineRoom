@@ -28,7 +28,7 @@ export async function describeRoomConnectionError(roomId: string, accessToken?: 
   if (!accessToken) return "Could not connect to the local room server.";
 
   try {
-    const response = await fetch(`/api/v1/rooms/${encodeURIComponent(roomId)}/state`, {
+    const response = await fetch(roomApiUrl(`/api/v1/rooms/${encodeURIComponent(roomId)}/state`), {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: "no-store",
       signal: AbortSignal.timeout(6500),
@@ -60,3 +60,4 @@ export function rememberRoomName(name: string) {
     // A new room can still be created with storage disabled.
   }
 }
+import { roomApiUrl } from "./roomApi";

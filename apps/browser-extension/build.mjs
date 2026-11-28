@@ -2,18 +2,19 @@ import { context, build } from "esbuild";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const isWatch = process.argv.includes("--watch");
-const configuredOrigin = process.env.CINEROOM_APP_ORIGIN;
-const publicOrigin = configuredOrigin ? new URL(configuredOrigin).origin : null;
-if (publicOrigin && !publicOrigin.startsWith("https://")) {
-  throw new Error("CINEROOM_APP_ORIGIN must be an HTTPS origin");
+const configuredOrigins = process.env.CINEROOM_APP_ORIGINS ?? process.env.CINEROOM_APP_ORIGIN ?? "";
+const publicOrigins = [...new Set(configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean)
+  .map((value) => new URL(value).origin))];
+if (publicOrigins.some((origin) => !origin.startsWith("https://"))) {
+  throw new Error("CineRoom app origins must use HTTPS");
 }
 mkdirSync("dist", { recursive: true });
 cpSync("public", "dist", { recursive: true });
-if (publicOrigin) {
+if (publicOrigins.length) {
   const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
-  const match = `${publicOrigin}/*`;
-  manifest.host_permissions.push(match);
-  manifest.content_scripts[0].matches.push(match);
+  const matches = publicOrigins.map((origin) => `${origin}/*`);
+  manifest.host_permissions.push(...matches);
+  manifest.content_scripts[0].matches.push(...matches);
   writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
 }
 
@@ -28,7 +29,7 @@ const buildOptions = {
   outdir: "dist",
   format: "esm",
   target: "chrome120",
-  define: { CINEROOM_PUBLIC_ORIGIN: JSON.stringify(publicOrigin) },
+  define: { CINEROOM_PUBLIC_ORIGINS: JSON.stringify(publicOrigins) },
   sourcemap: true,
 };
 

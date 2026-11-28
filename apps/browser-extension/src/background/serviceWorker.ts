@@ -1,8 +1,11 @@
+import type { CompanionSeriesImport } from "@cineroom/event-protocol";
 import { APP_ORIGINS } from "../bridge/appOrigins";
 
 interface PlayerTab {
   id: number;
   origin: string;
+  managed?: boolean;
+  directoryUrl?: string;
   episode?: {
     url: string;
     committedUrl?: string;
@@ -13,6 +16,7 @@ interface PlayerTab {
 const PLAYER_EVENTS = new Set([
   "EXT_PLAYER_STATE_CHANGED", "EXT_PLAYER_ENDED", "EXT_PLAYER_DETECTED", "EXT_PLAYER_LOST",
 ]);
+let tabCommands = Promise.resolve();
 
 async function getPlayerTab(): Promise<PlayerTab | undefined> {
   const { playerTab } = await chrome.storage.session.get("playerTab");
@@ -52,10 +56,16 @@ function hasSitePermission(url: URL) {
   return chrome.permissions.contains({ origins: [`${url.protocol}//${url.hostname}/*`] });
 }
 
-async function requireSitePermission(url: URL) {
-  if (await hasSitePermission(url)) return;
+async function needsSitePermission(url: URL) {
+  if (await hasSitePermission(url)) return false;
   await chrome.storage.session.set({ pendingEpisodeSite: url.origin });
-  throw new Error(`Open Browser Companion and allow ${url.host} to continue playback.`);
+  return true;
+}
+
+async function requireSitePermission(url: URL) {
+  if (await needsSitePermission(url)) {
+    throw new Error(`Open Browser Companion and allow ${url.host} to continue playback.`);
+  }
 }
 
 async function currentPlayerUrl(tabId: number) {
@@ -67,6 +77,46 @@ function matchesPlayerTab(tab: PlayerTab, url: URL) {
   return tab.episode
     ? url.href === (tab.episode.committedUrl ?? tab.episode.url)
     : url.origin === tab.origin;
+}
+
+async function openManagedTab(windowId: number | undefined): Promise<number> {
+  const tab = await chrome.tabs.create({ windowId, active: false, url: "about:blank" });
+  if (tab.id === undefined) throw new Error("Browser Companion could not open a video tab.");
+  return tab.id;
+}
+
+async function importSeries(target: URL, tab: PlayerTab | undefined, windowId?: number): Promise<CompanionSeriesImport> {
+  const current = tab && await currentPlayerUrl(tab.id);
+  const attachedDirectory = current?.href === target.href && !tab?.episode;
+  if (!attachedDirectory && await needsSitePermission(target)) return { status: "permission-required", host: target.host };
+
+  const loadingDirectory = tab?.directoryUrl === target.href && !tab.episode;
+  if (!attachedDirectory && !loadingDirectory) {
+    const id = tab?.managed ? tab.id : await openManagedTab(windowId);
+    const directory: PlayerTab = { id, origin: target.origin, managed: true, directoryUrl: target.href };
+    await chrome.storage.session.set({ playerTab: directory });
+    await chrome.storage.session.remove("playerDocumentId");
+    try {
+      await chrome.tabs.update(id, { url: target.href });
+    } catch (error) {
+      if (tab) await chrome.storage.session.set({ playerTab: tab });
+      else await chrome.storage.session.remove("playerTab");
+      if (!tab?.managed) await chrome.tabs.remove(id).catch(() => {});
+      throw error;
+    }
+    return { status: "loading" };
+  }
+
+  if (!tab || !current) return { status: "loading" };
+  const browserTab = await chrome.tabs.get(tab.id);
+  if (browserTab.status !== "complete" || browserTab.pendingUrl) return { status: "loading" };
+  if (current.origin !== target.origin && await needsSitePermission(current)) {
+    return { status: "permission-required", host: current.host };
+  }
+  await injectPlayerContent(tab.id);
+  const reply = await chrome.tabs.sendMessage(tab.id, { type: "DISCOVER_EPISODES" }, { frameId: 0 });
+  if (!reply?.ok) throw new Error(reply?.error ?? "Could not read the series page.");
+  return { status: "ready", ...reply.data };
 }
 
 async function navigateEpisode(tab: PlayerTab, current: URL | null, target: URL, seriesEpisode: boolean) {
@@ -83,7 +133,7 @@ async function navigateEpisode(tab: PlayerTab, current: URL | null, target: URL,
   if (target.href !== current?.href) {
     await chrome.storage.session.remove("playerDocumentId");
     try {
-      await chrome.tabs.update(tab.id, { url: target.href });
+      await chrome.tabs.update(tab.id, { url: target.href, ...(tab.managed && !tab.episode ? { active: true } : {}) });
     } catch (error) {
       await chrome.storage.session.set({ playerTab: tab });
       throw error;
@@ -130,16 +180,30 @@ async function handleMessage(message: Record<string, unknown>, sender: chrome.ru
   }
 
   if (message.type === "PING_EXTENSION") return { ok: true, data: { controlledTabId: playerTab?.id ?? null } };
-  if (!playerTab) throw new Error("Attach your video tab with the CineRoom extension first");
 
-  await chrome.storage.session.set({ appTabId });
-  const currentUrl = await currentPlayerUrl(playerTab.id);
+  if (message.type === "IMPORT_SERIES") {
+    const target = playerUrl(message.url);
+    if (!target) throw new Error("Enter an HTTP or HTTPS series page.");
+    await chrome.storage.session.set({ appTabId });
+    return { ok: true, data: await importSeries(target, playerTab, sender.tab?.windowId) };
+  }
   if (message.type === "NAVIGATE_EPISODE") {
     const target = playerUrl(message.url);
     if (!target) throw new Error("Invalid episode URL");
-    await navigateEpisode(playerTab, currentUrl, target, message.seriesEpisode === true);
+    const seriesEpisode = message.seriesEpisode === true;
+    let tab = playerTab;
+    if (!tab && seriesEpisode) {
+      await requireSitePermission(target);
+      tab = { id: await openManagedTab(sender.tab?.windowId), origin: target.origin, managed: true };
+    }
+    if (!tab) throw new Error("Attach your video tab with the CineRoom extension first");
+    await chrome.storage.session.set({ appTabId });
+    await navigateEpisode(tab, await currentPlayerUrl(tab.id), target, seriesEpisode);
     return { ok: true };
   }
+  if (!playerTab) throw new Error("Attach your video tab with the CineRoom extension first");
+  await chrome.storage.session.set({ appTabId });
+  const currentUrl = await currentPlayerUrl(playerTab.id);
   const sourceId = playerTab.episode?.url ?? currentUrl?.href;
   const idleResponse = { ok: true, data: { sourceId, status: "idle" } };
   if (!currentUrl || !matchesPlayerTab(playerTab, currentUrl)) {
@@ -207,7 +271,13 @@ chrome.webNavigation.onReferenceFragmentUpdated.addListener(({ tabId, frameId, u
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") return false;
-  handleMessage(message, sender).then(sendResponse, (err: unknown) => {
+  const result = message.type === "IMPORT_SERIES" || message.type === "NAVIGATE_EPISODE"
+    ? tabCommands.then(() => handleMessage(message, sender))
+    : handleMessage(message, sender);
+  if (message.type === "IMPORT_SERIES" || message.type === "NAVIGATE_EPISODE") {
+    tabCommands = result.then(() => undefined, () => undefined);
+  }
+  result.then(sendResponse, (err: unknown) => {
     sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
   });
   return true;

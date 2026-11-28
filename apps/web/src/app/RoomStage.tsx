@@ -16,6 +16,7 @@ interface StageSource {
   type: MediaSourceType;
   url: string;
   quality: VideoQualityPreset;
+  seriesImportStatus: string;
   onTypeChange: (type: MediaSourceType) => void;
   onUrlChange: (url: string) => void;
   onQualityChange: (quality: VideoQualityPreset) => void;
@@ -85,6 +86,8 @@ const videoQualities: VideoQualityPreset[] = ["auto", "360p", "480p", "720p", "1
 
 function VideoSourceForm({ source, connected }: { source: StageSource; connected: boolean }) {
   const isExternal = source.type === "external";
+  const seriesLink = isExternal && !!source.url.trim();
+  const inputLabel = isExternal ? "Series URL" : source.type === "youtube" ? "YouTube URL" : "Video URL";
   return (
     <section className="room-stage__source" aria-label="Add a video">
       <form className="room-stage__source-form" onSubmit={(event) => {
@@ -99,24 +102,23 @@ function VideoSourceForm({ source, connected }: { source: StageSource; connected
             <option value="external">Browser Companion</option>
           </select>
         </label>
-        {!isExternal && (
-          <label className="room-stage__field room-stage__source-url">
-            {source.type === "youtube" ? "YouTube URL" : "Video URL"}
-            <input
-              type="url"
-              value={source.url}
-              placeholder={source.type === "youtube" ? "Paste a YouTube link" : "Paste a link to a video"}
-              onChange={(event) => source.onUrlChange(event.target.value)}
-              required
-            />
-          </label>
-        )}
-        {isExternal && <p className="room-stage__source-help">Open the video site and attach its tab with Browser Companion.</p>}
-        <button className="room-stage__button room-stage__button--primary" type="submit" disabled={!connected}>
-          {isExternal ? "Load attached tab" : "Load video"}
+        <label className="room-stage__field room-stage__source-url">
+          {inputLabel}
+          <input
+            type="url"
+            value={source.url}
+            placeholder={isExternal ? "Paste a series link" : source.type === "youtube" ? "Paste a YouTube link" : "Paste a link to a video"}
+            onChange={(event) => source.onUrlChange(event.target.value)}
+            required={!isExternal}
+          />
+        </label>
+        <button className="room-stage__button room-stage__button--primary" type="submit" disabled={!connected || !!source.seriesImportStatus}>
+          {seriesLink ? "Start series" : isExternal ? "Load attached tab" : "Load video"}
         </button>
       </form>
-      {isExternal && source.onDiscover && (
+      {isExternal && source.seriesImportStatus && <p className="room-stage__source-help" role="status">{source.seriesImportStatus}</p>}
+      {isExternal && !seriesLink && <p className="room-stage__source-help">Leave the series URL blank to use a tab you already attached.</p>}
+      {isExternal && !seriesLink && source.onDiscover && (
         <button type="button" className="room-stage__button" onClick={source.onDiscover} disabled={!connected}>
           Discover episodes
         </button>
@@ -140,7 +142,7 @@ function PlaybackControls({ connected, playback, source, isHost }: {
       {playback.canFollowExternal && (
         <button className="room-stage__button room-stage__button--primary" type="button" onClick={playback.onFollowExternal}
           disabled={!connected}>
-          Follow attached tab
+          {state?.episodeId ? "Follow series" : "Follow attached tab"}
         </button>
       )}
       <div className="room-stage__transport-options">
@@ -362,7 +364,7 @@ function MovieFrame({ playback, connected, roomPending, isHost, fullscreen, onFu
             <div className="room-stage__movie-message">
               {loading && <span className="room-stage__spinner" aria-hidden="true" />}
               <p role="status">{loading ? (showPlayer && state?.status === "playing" ? "Buffering video…" : "Loading video…") : placeholder}</p>
-              {playback.canFollowExternal && state?.sourceId && (
+              {playback.canFollowExternal && state?.sourceId && !state.episodeId && (
                 <a className="room-stage__button room-stage__open-tab" href={state.sourceId} target="_blank" rel="noreferrer">
                   Open video tab
                 </a>
