@@ -16,6 +16,7 @@ export interface CallTrack {
   sessionId: string;
   trackName: CallTrackKind;
   displayName: string;
+  userId?: string;
 }
 
 export type SfuOperation =

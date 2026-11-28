@@ -45,7 +45,7 @@ export class RealtimeCall {
       const published = connection?.publisher;
       if (!connection || !published?.ready) return [];
       return published.tracks.map(({ trackName }) => ({
-        sessionId: published.id, trackName, displayName: connection.displayName,
+        sessionId: published.id, trackName, displayName: connection.displayName, userId: connection.userId,
       }));
     });
   }

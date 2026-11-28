@@ -20,7 +20,14 @@ export function RemoteCallMedia({ track }: { track: RemoteCallTrack }) {
   }, [track.stream]);
 
   const caption = `${track.displayName} · ${labels[track.trackName]}`;
-  if (track.trackName === "camera" || track.trackName === "screen") {
+  if (track.trackName === "screen") {
+    return (
+      <div className="room-stage__player room-stage__screen-preview">
+        <video ref={(node) => { media.current = node; }} aria-label={caption} autoPlay muted playsInline />
+      </div>
+    );
+  }
+  if (track.trackName === "camera") {
     return (
       <figure className="space-y-1">
         <figcaption className="text-xs text-zinc-300">{caption}</figcaption>

@@ -33,6 +33,7 @@ import {
   type MediaSourceType,
   type PlaybackCommand,
   type PlaybackState,
+  type PresentationState,
   type RoomRole,
   type SeriesSession,
   type VideoQualityPreset,
@@ -89,8 +90,8 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [episodeUrl, setEpisodeUrl] = useState("");
   const visibleEpisodes = series?.episodes ?? roomSeries?.episodes ?? [];
 
-  // Screen share (kept separate from movie playback per Spec 7.2)
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [presentation, setPresentation] = useState<PresentationState | null>(null);
 
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const [sourceReady, setSourceReady] = useState(false);
@@ -120,6 +121,17 @@ export function App({ accessToken, signIn, signOut, client }: {
   const pendingPingRef = useRef<{ id: string; sentAt: number }>();
   const roleRef = useRef<RoomRole | null>(null);
   qualityRef.current = quality;
+
+  const presentingLocally = isScreenSharing &&
+    (!presentation || presentation.streamId === screenProviderRef.current?.getMediaStream()?.id);
+  const presenterName = participants.find(({ userId }) => userId === presentation?.presenterId)?.displayName;
+  const remoteScreen = !presentingLocally && presentation
+    ? remoteTracks.find((track) => track.trackName === "screen" &&
+      (track.userId ? track.userId === presentation.presenterId : track.displayName === presenterName))
+    : undefined;
+  const showingPresentation = presentingLocally || presentation !== null;
+  const showingPresentationRef = useRef(showingPresentation);
+  showingPresentationRef.current = showingPresentation;
 
   const localClock = () => performance.timeOrigin + performance.now();
   const serverNow = () => clockRef.current ? localClock() + clockRef.current.offset : Date.now();
@@ -164,14 +176,17 @@ export function App({ accessToken, signIn, signOut, client }: {
     const applyState = async () => {
       if (wsRef.current !== ws || roomPlaybackRef.current !== state) return;
       if (state.sourceType === "external" && seriesImportRef.current) return;
-      if (!state.sourceId || !isVideoSource(state.sourceType)) {
-        await providerRef.current?.dispose();
+      // Leave the room timeline and the companion's playback tab alone during a presentation.
+      if (!state.sourceId || !isVideoSource(state.sourceType) ||
+        (showingPresentationRef.current && state.sourceType !== "external")) {
+        const provider = providerRef.current;
         providerRef.current = null;
         activeSourceRef.current = null;
         setSourceReady(false);
         setVideoBuffering(false);
         setVideoError(null);
         markPlaybackBlocked(false);
+        await provider?.dispose();
         return;
       }
 
@@ -195,6 +210,7 @@ export function App({ accessToken, signIn, signOut, client }: {
         }
         const provider = providerRef.current;
         if (!provider || videoFailedRef.current || wsRef.current !== ws || roomPlaybackRef.current !== state) return;
+        if (showingPresentationRef.current && state.sourceType !== "external") return;
         if (provider instanceof ExternalPlayerProvider && navigationRef.current !== state.sourceId) {
           await provider.navigate(state.sourceId, !!state.episodeId);
           navigationRef.current = state.sourceId;
@@ -313,6 +329,7 @@ export function App({ accessToken, signIn, signOut, client }: {
           roleRef.current = msg.role;
           setRoomSeries(msg.series);
           setParticipants(msg.participants);
+          setPresentation(msg.presentation?.isPresenting ? msg.presentation : null);
           if (msg.sfuEnabled && !callRef.current) {
             callRef.current = new RoomCall(ws, setRemoteTracks, (message) => notify(message, "error"));
             refreshCallPublication();
@@ -341,6 +358,9 @@ export function App({ accessToken, signIn, signOut, client }: {
           break;
         case "PRESENCE_UPDATE":
           setParticipants(msg.participants);
+          break;
+        case "PRESENTATION_STATE":
+          setPresentation(msg.presentation.isPresenting ? msg.presentation : null);
           break;
         case "PLAYBACK_STATE":
           syncProviderToServerState(msg.playback, ws, msg.seek);
@@ -596,6 +616,7 @@ export function App({ accessToken, signIn, signOut, client }: {
     callRef.current = null;
     setCallEnabled(false);
     setRemoteTracks([]);
+    setPresentation(null);
     microphone.stop();
     camera.stop();
     void screenProviderRef.current?.dispose();
@@ -789,6 +810,10 @@ export function App({ accessToken, signIn, signOut, client }: {
   }, [camera.stream, microphone.stream]);
 
   useEffect(() => {
+    periodicSyncRef.current?.();
+  }, [showingPresentation]);
+
+  useEffect(() => {
     const video = cameraVideoRef.current;
     if (video) video.srcObject = camera.stream;
   }, [camera.stream, room]);
@@ -910,6 +935,13 @@ export function App({ accessToken, signIn, signOut, client }: {
             onToggleCamera: camera.toggle,
             onToggleScreenShare: () => void toggleScreenShare(),
           }}
+          presentation={showingPresentation ? {
+            local: presentingLocally,
+            label: presentingLocally ? "Your screen share" : remoteScreen
+              ? `${remoteScreen.displayName}’s screen`
+              : presenterName ? `Connecting to ${presenterName}’s shared screen…` : "Connecting to the shared screen…",
+            remoteScreen,
+          } : null}
         />
       ) : (
         <RoomSetup

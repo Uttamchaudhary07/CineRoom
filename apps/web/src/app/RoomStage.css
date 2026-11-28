@@ -131,6 +131,34 @@
   border-radius: 0;
 }
 
+.room-stage__screen-preview > video {
+  object-fit: contain;
+}
+
+.room-stage__presentation-controls {
+  position: absolute;
+  inset-inline: clamp(0.5rem, 1.25vw, 1rem);
+  bottom: clamp(0.5rem, 1.25vw, 1rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border: 1px solid #ffffff29;
+  border-radius: 0.8rem;
+  background: #111118e8;
+  padding: 0.35rem 0.5rem 0.35rem 0.75rem;
+  color: var(--room-text);
+  font-size: 0.875rem;
+}
+
+.room-stage__presentation-controls .room-stage__overlay-control {
+  position: relative;
+}
+
+.room-stage__presentation-controls .room-stage__overlay-tooltip {
+  transform: none;
+}
+
 .room-stage__empty {
   padding: 1.5rem;
   background: radial-gradient(ellipse at center, #16161c 0, #0c0c0f 74%);
@@ -320,12 +348,28 @@
 }
 
 .room-stage__people h2,
-.room-stage__episodes h2,
-.room-stage__shared-heading {
+.room-stage__episodes h2 {
   margin: 0;
   font-size: 1rem;
   font-weight: 610;
   letter-spacing: -0.02em;
+}
+
+.room-stage__people-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.room-stage__share-toggle {
+  padding-inline: 0.55rem;
+  font-size: 0.78rem;
+}
+
+.room-stage__share-toggle[data-sharing="true"] {
+  color: var(--room-accent);
 }
 
 .room-stage__camera {
@@ -596,14 +640,6 @@
   flex-shrink: 0;
 }
 
-.room-stage__shared:not([hidden]) {
-  overflow: hidden;
-  aspect-ratio: 16 / 9;
-  border: 1px solid var(--room-line);
-  border-radius: 1rem;
-  background: #08080a;
-}
-
 .room-stage__section-heading,
 .room-stage__checkbox,
 .room-stage__episode-form {
@@ -680,7 +716,7 @@
     align-items: start;
   }
 
-  .room-stage__people h2,
+  .room-stage__people-heading,
   .room-stage__remote {
     grid-column: 1 / -1;
   }

@@ -66,6 +66,12 @@ interface StageCall {
   onToggleScreenShare: () => void;
 }
 
+interface StagePresentation {
+  local: boolean;
+  label: string;
+  remoteScreen?: RemoteCallTrack;
+}
+
 export interface RoomStageProps {
   roomName: string;
   connected: boolean;
@@ -80,6 +86,7 @@ export interface RoomStageProps {
   playback: StagePlayback;
   series?: StageSeries | null;
   call: StageCall;
+  presentation: StagePresentation | null;
 }
 
 const playbackRates = [0.5, 1, 1.25, 1.5, 2];
@@ -230,9 +237,11 @@ function useTimedControls(active = true) {
   };
 }
 
-function MovieFrame({ playback, source, connected, roomPending, isHost, fullscreen, onFullscreen }: {
+function MovieFrame({ playback, source, screenShareRef, presentation, connected, roomPending, isHost, fullscreen, onFullscreen }: {
   playback: StagePlayback;
   source: StageSource;
+  screenShareRef: StageCall["screenShareRef"];
+  presentation: StagePresentation | null;
   connected: boolean;
   roomPending: boolean;
   isHost: boolean;
@@ -242,7 +251,7 @@ function MovieFrame({ playback, source, connected, roomPending, isHost, fullscre
   const { state } = playback;
   const isYouTube = state?.sourceType === "youtube";
   const isDirect = state?.sourceType === "html5";
-  const showPlayer = playback.ready && !playback.error && !playback.canFollowExternal;
+  const showPlayer = !presentation && playback.ready && !playback.error && !playback.canFollowExternal;
   const controls = useTimedControls(isDirect && showPlayer);
   const [media, setMedia] = useState({ time: 0, duration: 0, volume: 1, muted: false });
 
@@ -289,9 +298,19 @@ function MovieFrame({ playback, source, connected, roomPending, isHost, fullscre
 
   return (
     <>
-      <div className="room-stage__frame" data-youtube={isYouTube && !playback.error} {...controls.activity}>
-        <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={loading} />
-        {playback.error ? (
+      <div className="room-stage__frame" data-youtube={!presentation && isYouTube && !playback.error} {...controls.activity}>
+        <div className="room-stage__player" ref={playback.playerRef} data-visible={showPlayer} aria-busy={!presentation && loading} />
+        <div className="room-stage__player room-stage__screen-preview" ref={screenShareRef}
+          data-visible={!!presentation?.local} role="group" aria-label="Local screen preview" />
+        {presentation ? (
+          <>
+            {presentation.remoteScreen && <RemoteCallMedia track={presentation.remoteScreen} />}
+            <div className="room-stage__presentation-controls" role="group" aria-label="Screen share controls">
+              <span className="room-stage__label" role="status"><Icon name="share" />{presentation.label}</span>
+              <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>
+            </div>
+          </>
+        ) : playback.error ? (
           <div className="room-stage__empty room-stage__movie-error">
             <div className="room-stage__movie-message">
               <Icon name="alert" className="room-stage__movie-message-icon" />
@@ -383,16 +402,27 @@ function MovieFrame({ playback, source, connected, roomPending, isHost, fullscre
   );
 }
 
-function People({ call, connected, participantCount }: {
+function People({ call, connected, participantCount, presentation }: {
   call: StageCall;
   connected: boolean;
   participantCount: number;
+  presentation: StagePresentation | null;
 }) {
   const { activity, controlsVisible } = useTimedControls();
+  const visibleTracks = call.remoteTracks.filter(({ sessionId, trackName }) =>
+    trackName === "screen-audio" ? sessionId === presentation?.remoteScreen?.sessionId : trackName !== "screen"
+  );
 
   return (
     <aside className="room-stage__people" aria-label="Room call">
-      <h2 className="room-stage__label"><Icon name="people" />{participantCount === 1 ? "1 person" : `${participantCount} people`}</h2>
+      <div className="room-stage__people-heading">
+        <h2 className="room-stage__label"><Icon name="people" />{participantCount === 1 ? "1 person" : `${participantCount} people`}</h2>
+        <button className="room-stage__button room-stage__share-toggle" type="button" onClick={call.onToggleScreenShare}
+          disabled={!connected || !call.enabled} data-sharing={call.screenSharing}>
+          <Icon name={call.screenSharing ? "stopShare" : "share"} />
+          {call.screenSharing ? "Stop sharing" : "Share screen"}
+        </button>
+      </div>
       <figure className="room-stage__camera">
         <div className="room-stage__camera-preview" {...activity}>
           <video ref={call.cameraRef} autoPlay muted playsInline aria-label="Your camera preview" />
@@ -404,9 +434,6 @@ function People({ call, connected, participantCount }: {
             <OverlayButton icon={call.cameraActive ? "camera" : "cameraOff"}
               action={call.cameraActive ? "Stop camera" : "Start camera"}
               highlighted={!call.cameraActive} onClick={call.onToggleCamera} />
-            <OverlayButton icon={call.screenSharing ? "stopShare" : "share"}
-              action={call.screenSharing ? "Stop screen share" : "Share screen"}
-              highlighted={call.screenSharing} disabled={!connected || !call.enabled} onClick={call.onToggleScreenShare} />
           </div>
         </div>
         <figcaption>
@@ -414,8 +441,8 @@ function People({ call, connected, participantCount }: {
           {call.cameraActive && call.cameraInfo && <span>{call.cameraInfo}</span>}
         </figcaption>
       </figure>
-      {call.remoteTracks.length > 0 && <div className="room-stage__remote">
-        {call.remoteTracks.map((track) => <RemoteCallMedia key={`${track.sessionId}:${track.trackName}`} track={track} />)}
+      {visibleTracks.length > 0 && <div className="room-stage__remote">
+        {visibleTracks.map((track) => <RemoteCallMedia key={`${track.sessionId}:${track.trackName}`} track={track} />)}
       </div>}
     </aside>
   );
@@ -423,7 +450,7 @@ function People({ call, connected, participantCount }: {
 
 export function RoomStage({
   roomName, connected, connectionStatus, participantCount, role, onLeave, onSignOut, onReconnect,
-  inviteControls, source, playback, series, call,
+  inviteControls, source, playback, series, call, presentation,
 }: RoomStageProps) {
   const isHost = role === "admin";
   const canChange = connected && isHost;
@@ -480,15 +507,14 @@ export function RoomStage({
       <main className="room-stage__main" ref={theaterRef} data-theater={fullscreen || expanded}>
         <div className="room-stage__modules">
           <section aria-label="Room video" className="room-stage__media">
-            <MovieFrame playback={playback} source={source} connected={connected} roomPending={pending} isHost={isHost}
+            <MovieFrame playback={playback} source={source} screenShareRef={call.screenShareRef} presentation={presentation}
+              connected={connected} roomPending={pending} isHost={isHost}
               fullscreen={fullscreen || expanded} onFullscreen={() => void toggleFullscreen()} />
           </section>
-          <People call={call} connected={connected} participantCount={participantCount} />
+          <People call={call} connected={connected} participantCount={participantCount} presentation={presentation} />
         </div>
         <div className="room-stage__watch">
           {isHost && <VideoSourceForm source={source} connected={connected} />}
-          {call.screenSharing && <h2 className="room-stage__shared-heading room-stage__label"><Icon name="share" />Your screen share</h2>}
-          <div className="room-stage__shared" ref={call.screenShareRef} hidden={!call.screenSharing} />
           {series && <Episodes series={series} currentId={playback.state?.episodeId}
             ended={playback.state?.status === "ended"} canChange={canChange} />}
         </div>
