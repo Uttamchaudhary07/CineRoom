@@ -294,7 +294,7 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   const isYouTube = state?.sourceType === "youtube";
   const isDirect = state?.sourceType === "html5";
   const showPlayer = !presentation && playback.ready && !playback.error && !playback.canFollowExternal;
-  const embeddedControlsInPlayer = isYouTube && fullscreen && showPlayer;
+  const embeddedControlsInPlayer = isYouTube && showPlayer;
   const controls = useTimedControls((isDirect && showPlayer) || embeddedControlsInPlayer);
   const shareControls = useTimedControls(presentation !== null);
   const [media, setMedia] = useState({ time: 0, duration: 0, volume: 1, muted: false });
