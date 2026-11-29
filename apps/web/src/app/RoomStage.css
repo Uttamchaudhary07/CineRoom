@@ -793,6 +793,12 @@
   height: 1rem;
 }
 
+.room-stage__audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
 .room-stage__movie-volume {
   width: clamp(2.5rem, 10vw, 5rem);
 }

@@ -1,5 +1,10 @@
 import type { MediaInput, PlaybackState, VideoQualityPreset } from "@cineroom/shared-types";
 
+export interface VideoAudioState {
+  volume: number;
+  muted: boolean;
+}
+
 export interface MediaProviderCallbacks {
   onStateChange?: (state: Partial<PlaybackState>) => void;
   onEnded?: () => void;

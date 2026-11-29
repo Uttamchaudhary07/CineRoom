@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { computeExpectedPosition } from "@cineroom/media-providers";
+import { computeExpectedPosition, type VideoAudioState } from "@cineroom/media-providers";
 import type {
   Episode,
   MediaSourceType,
@@ -39,6 +39,8 @@ interface StagePlayback {
   rate: number;
   permissions: Partial<MemberPermissions>;
   youTubeDuration?: number;
+  youTubeAudio?: VideoAudioState;
+  onYouTubeAudioChange: (audio: VideoAudioState) => void;
   playerRef: RefObject<HTMLDivElement>;
   canFollowExternal: boolean;
   onFollowExternal: () => void;
@@ -341,12 +343,34 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
     action={fullscreen ? "Exit room fullscreen" : "Room fullscreen"} onClick={onFullscreen} />;
   const speed = <PlaybackSpeed playback={playback}
     disabled={!connected || !state?.sourceId || (!isHost && playback.permissions.canChangeSpeed !== true)} />;
+  const audio = isDirect ? media : playback.youTubeAudio ?? { volume: 1, muted: false };
+  const silent = audio.muted || audio.volume === 0;
+  const setAudio = (next: VideoAudioState) => {
+    if (isYouTube) {
+      playback.onYouTubeAudioChange(next);
+      return;
+    }
+    const video = playback.playerRef.current?.querySelector("video");
+    if (!video) return;
+    video.volume = next.volume;
+    video.muted = next.muted;
+  };
+  const volumeControls = <div className="room-stage__audio-controls">
+    <OverlayButton icon={silent ? "muted" : "volume"} action={silent ? "Unmute video" : "Mute video"}
+      onClick={() => setAudio({ volume: audio.volume || 1, muted: !silent })} />
+    <input className="room-stage__movie-volume" type="range" aria-label="Video volume"
+      min={0} max={1} step={0.01} value={silent ? 0 : audio.volume}
+      aria-valuetext={`${silent ? 0 : Math.round(audio.volume * 100)}%`}
+      onChange={(event) => setAudio({ volume: event.currentTarget.valueAsNumber, muted: false })} />
+  </div>;
   const embeddedButtons = <>
     {transport}
     {speed}
-    {isYouTube && <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>}
+    {isYouTube && <>
+      {volumeControls}
+      <span className="room-stage__movie-fullscreen">{fullscreenButton}</span>
+    </>}
   </>;
-  const silent = media.muted || media.volume === 0;
   const loading = !playback.error && !!state?.sourceId && !playback.canFollowExternal &&
     state.sourceType !== "external" && (!playback.ready || (isDirect && playback.buffering && !playback.needsGesture));
   const showSourceEditor = isHost && connected && !fullscreen && !presentation && !!state?.sourceId &&
@@ -438,14 +462,8 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
                 }} />
               <div className="room-stage__movie-buttons">
                 {transport}
-                <OverlayButton icon={silent ? "muted" : "volume"} action={silent ? "Unmute video" : "Mute video"}
-                  onClick={() => {
-                    const video = playback.playerRef.current?.querySelector("video");
-                    if (!video) return;
-                    if (!video.volume) video.volume = 1;
-                    video.muted = !silent;
-                  }} />
                 {speed}
+                {volumeControls}
                 {isHost && (
                   <label className="room-stage__player-option" title="Preferred video quality">
                     <Icon name="quality" />
@@ -456,13 +474,6 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
                     </select>
                   </label>
                 )}
-                <input className="room-stage__movie-volume" type="range" aria-label="Video volume"
-                  min={0} max={1} step={0.01} value={silent ? 0 : media.volume} onChange={(event) => {
-                    const video = playback.playerRef.current?.querySelector("video");
-                    if (!video) return;
-                    video.volume = event.currentTarget.valueAsNumber;
-                    video.muted = false;
-                  }} />
                 <span className="room-stage__movie-fullscreen">
                   {fullscreenButton}
                 </span>

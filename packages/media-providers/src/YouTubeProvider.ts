@@ -1,5 +1,5 @@
 import type { MediaInput, PlaybackState, PlaybackStatus } from "@cineroom/shared-types";
-import type { MediaProvider, MediaProviderCallbacks } from "./types";
+import type { MediaProvider, MediaProviderCallbacks, VideoAudioState } from "./types";
 
 interface YTPlayerInstance {
   playVideo(): void;
@@ -10,6 +10,11 @@ interface YTPlayerInstance {
   getDuration(): number;
   getPlaybackRate(): number;
   getPlayerState(): number;
+  getVolume(): number;
+  setVolume(volume: number): void;
+  isMuted(): boolean;
+  mute(): void;
+  unMute(): void;
   destroy(): void;
 }
 
@@ -225,6 +230,21 @@ export class YouTubeProvider implements MediaProvider {
   async setPlaybackRate(rate: number): Promise<void> {
     await this.readyPromise;
     this.player?.setPlaybackRate(rate);
+  }
+
+  getAudioState(): VideoAudioState | undefined {
+    const player = this.player;
+    if (!player) return;
+    const volume = player.getVolume();
+    if (Number.isFinite(volume)) return { volume: volume / 100, muted: player.isMuted() };
+  }
+
+  setAudioState({ volume, muted }: VideoAudioState): void {
+    const player = this.player;
+    if (!player) return;
+    player.setVolume(Math.round(volume * 100));
+    if (muted) player.mute();
+    else player.unMute();
   }
 
   async getState(): Promise<PlaybackState> {

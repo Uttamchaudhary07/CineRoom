@@ -27,6 +27,7 @@ import {
   extractYouTubeVideoId,
   sendBridgeRequest,
   type MediaProvider,
+  type VideoAudioState,
 } from "@cineroom/media-providers";
 import {
   DEFAULT_PLAYBACK_QUALITY,
@@ -106,6 +107,7 @@ export function App({ accessToken, signIn, signOut, client }: {
   const [playbackRate, setPlaybackRate] = useState(1);
   const [playbackState, setPlaybackState] = useState<PlaybackState | null>(null);
   const [youTubeDuration, setYouTubeDuration] = useState<{ sourceId: string; seconds: number } | null>(null);
+  const [youTubeAudio, setYouTubeAudio] = useState<(VideoAudioState & { sourceId: string }) | null>(null);
   const [series, setSeries] = useState<SeriesDraft | null>(null);
   const [seriesImport, setSeriesImport] = useState<SeriesImportRequest | null>(null);
   const [seriesImportStatus, setSeriesImportStatus] = useState("");
@@ -268,6 +270,12 @@ export function App({ accessToken, signIn, signOut, client }: {
           setYouTubeDuration((current) => current?.sourceId === sourceId && current.seconds === durationSeconds
             ? current
             : { sourceId, seconds: durationSeconds });
+        }
+        if (provider instanceof YouTubeProvider) {
+          const audio = provider.getAudioState();
+          const sourceId = state.sourceId;
+          if (audio) setYouTubeAudio((current) => current?.sourceId === sourceId &&
+            current.volume === audio.volume && current.muted === audio.muted ? current : { ...audio, sourceId });
         }
         if (state.sourceType === "external" && (local.status === "idle" || local.sourceId !== state.sourceId)) return;
         if (state.episodeId && state.status === "buffering") {
@@ -1026,6 +1034,15 @@ export function App({ accessToken, signIn, signOut, client }: {
             permissions,
             youTubeDuration: playbackState?.sourceType === "youtube" && youTubeDuration?.sourceId === playbackState.sourceId
               ? youTubeDuration?.seconds : undefined,
+            youTubeAudio: playbackState?.sourceType === "youtube" && youTubeAudio?.sourceId === playbackState.sourceId
+              ? youTubeAudio : undefined,
+            onYouTubeAudioChange: (audio) => {
+              const provider = providerRef.current;
+              const sourceId = playbackState?.sourceId;
+              if (!sourceId || activeSourceRef.current?.url !== sourceId || !(provider instanceof YouTubeProvider)) return;
+              provider.setAudioState(audio);
+              setYouTubeAudio({ ...audio, sourceId });
+            },
             playerRef: playerContainerRef,
             canFollowExternal: connected && playbackState?.sourceType === "external" && !followingExternal,
             onFollowExternal: () => {
