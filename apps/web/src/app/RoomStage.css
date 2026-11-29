@@ -794,13 +794,57 @@
 }
 
 .room-stage__audio-controls {
+  position: relative;
+}
+
+.room-stage__audio-controls .room-stage__overlay-tooltip {
+  display: none;
+}
+
+.room-stage__volume-popover {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: 100%;
+  inset-inline-start: 50%;
+  translate: -50% 0;
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--room-line);
+  border-radius: 0.5rem;
+  background: var(--room-control);
+}
+
+.room-stage__audio-controls:has(:focus-visible) .room-stage__volume-popover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .room-stage__overlay-actions[data-visible="true"] .room-stage__audio-controls:hover .room-stage__volume-popover {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .room-stage__overlay-actions[data-visible="true"] .room-stage__audio-controls:focus-within .room-stage__volume-popover {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 24rem) {
+  .room-stage__volume-popover {
+    inset-inline-start: 0;
+    translate: none;
+  }
 }
 
 .room-stage__movie-volume {
-  width: clamp(2.5rem, 10vw, 5rem);
+  width: 5rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -358,10 +358,12 @@ function MovieFrame({ playback, source, presentation, connected, roomPending, is
   const volumeControls = <div className="room-stage__audio-controls">
     <OverlayButton icon={silent ? "muted" : "volume"} action={silent ? "Unmute video" : "Mute video"}
       onClick={() => setAudio({ volume: audio.volume || 1, muted: !silent })} />
-    <input className="room-stage__movie-volume" type="range" aria-label="Video volume"
-      min={0} max={1} step={0.01} value={silent ? 0 : audio.volume}
-      aria-valuetext={`${silent ? 0 : Math.round(audio.volume * 100)}%`}
-      onChange={(event) => setAudio({ volume: event.currentTarget.valueAsNumber, muted: false })} />
+    <div className="room-stage__volume-popover">
+      <input className="room-stage__movie-volume" type="range" aria-label="Video volume"
+        min={0} max={1} step={0.01} value={silent ? 0 : audio.volume}
+        aria-valuetext={`${silent ? 0 : Math.round(audio.volume * 100)}%`}
+        onChange={(event) => setAudio({ volume: event.currentTarget.valueAsNumber, muted: false })} />
+    </div>
   </div>;
   const embeddedButtons = <>
     {transport}
